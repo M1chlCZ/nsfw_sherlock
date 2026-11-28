@@ -57,6 +57,14 @@ func TestAPIKeyGuard(t *testing.T) {
 	if openErr != nil || openStatus != http.StatusOK {
 		t.Fatalf("/metrics status = %d, err = %v, want 200", openStatus, openErr)
 	}
+	openStatus, _, openErr = send(app, newJSONRequest(http.MethodGet, "/ready", ""))
+	if openErr != nil || openStatus != http.StatusOK {
+		t.Fatalf("/ready status = %d, err = %v, want 200", openStatus, openErr)
+	}
+	openStatus, _, openErr = send(app, newJSONRequest(http.MethodGet, "/openapi.json", ""))
+	if openErr != nil || openStatus != http.StatusOK {
+		t.Fatalf("/openapi.json status = %d, err = %v, want 200", openStatus, openErr)
+	}
 }
 
 func TestAPIKeyGuardDisabled(t *testing.T) {

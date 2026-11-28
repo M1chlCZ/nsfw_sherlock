@@ -22,7 +22,11 @@ const (
 )
 
 func authExempt(c fiber.Ctx) bool {
-	return c.Method() == fiber.MethodOptions || c.Path() == "/ping" || c.Path() == metricsPath
+	return c.Method() == fiber.MethodOptions ||
+		c.Path() == "/ping" ||
+		c.Path() == "/ready" ||
+		c.Path() == "/openapi.json" ||
+		c.Path() == metricsPath
 }
 
 func apiKeyGuard(keys []string) fiber.Handler {

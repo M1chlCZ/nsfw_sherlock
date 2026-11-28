@@ -20,6 +20,7 @@ const (
 	envBadWordsFile    = "BAD_WORDS_FILE"
 	envMaxImageBytes   = "MAX_IMAGE_BYTES"
 	envMaxImagePixels  = "MAX_IMAGE_PIXELS"
+	envURLAllowPrivate = "URL_ALLOW_PRIVATE"
 	envSessionPoolSize = "SESSION_POOL_SIZE"
 	envBatchMaxImages  = "BATCH_MAX_IMAGES"
 	envCacheEntries    = "CACHE_ENTRIES"
@@ -92,6 +93,7 @@ type Config struct {
 	BadWordsFile    string
 	MaxImageBytes   int64
 	MaxImagePixels  int64
+	URLAllowPrivate bool
 	SessionPoolSize int
 	BatchMaxImages  int
 	CacheEntries    int
@@ -126,6 +128,7 @@ func Load(getenv func(string) string) (Config, error) {
 		BadWordsFile:    "",
 		MaxImageBytes:   defaultMaxImageBytes,
 		MaxImagePixels:  defaultMaxImagePixels,
+		URLAllowPrivate: false,
 		SessionPoolSize: defaultSessionPoolSize,
 		BatchMaxImages:  defaultBatchMaxImages,
 		CacheEntries:    defaultCacheEntries,
@@ -180,6 +183,9 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 	if cfg.OCR, err = boolFromEnv(getenv, envOCR, cfg.OCR); err != nil {
+		return Config{}, err
+	}
+	if cfg.URLAllowPrivate, err = boolFromEnv(getenv, envURLAllowPrivate, cfg.URLAllowPrivate); err != nil {
 		return Config{}, err
 	}
 	cfg.BadWordsFile = stringFromEnv(getenv, envBadWordsFile, cfg.BadWordsFile)

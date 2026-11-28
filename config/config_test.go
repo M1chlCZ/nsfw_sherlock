@@ -471,3 +471,23 @@ func TestVideoSettingsRejectInvalidValues(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadURLAllowPrivate(t *testing.T) {
+	cfg, err := Load(getenvFrom(map[string]string{"URL_ALLOW_PRIVATE": "true"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.URLAllowPrivate {
+		t.Fatal("URLAllowPrivate = false, want true")
+	}
+	cfg, err = Load(getenvFrom(map[string]string{"URL_ALLOW_PRIVATE": "false"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.URLAllowPrivate {
+		t.Fatal("URLAllowPrivate = true, want false")
+	}
+	if _, err := Load(getenvFrom(map[string]string{"URL_ALLOW_PRIVATE": "maybe"})); err == nil {
+		t.Fatal("Load accepted an invalid URL_ALLOW_PRIVATE")
+	}
+}

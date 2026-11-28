@@ -1,0 +1,1499 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "NSFW Sherlock API",
+    "version": "1.5.0",
+    "description": "Self-hosted image moderation over HTTP. Analyze photos and anime, detect explicit regions, explain the verdict, annotate evidence, scan folders offline and run batches in the background.",
+    "license": {
+      "name": "AGPL-3.0",
+      "identifier": "AGPL-3.0-only"
+    }
+  },
+  "externalDocs": {
+    "description": "Project documentation",
+    "url": "https://github.com/M1chlCZ/nsfw_sherlock"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:4000",
+      "description": "Default local server"
+    }
+  ],
+  "security": [
+    {
+      "ApiKeyAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Health",
+      "description": "Liveness and readiness probes."
+    },
+    {
+      "name": "Images",
+      "description": "Single-image analysis and evidence."
+    },
+    {
+      "name": "Batches",
+      "description": "Batch and video analysis."
+    },
+    {
+      "name": "Jobs",
+      "description": "Background analysis with polling, events and callbacks."
+    }
+  ],
+  "paths": {
+    "/ping": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "operationId": "ping",
+        "summary": "Liveness probe",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The service is running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PingResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ready": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "operationId": "ready",
+        "summary": "Readiness probe",
+        "description": "Reports whether the service accepts requests and whether video scanning is available.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Readiness state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "operationId": "metrics",
+        "summary": "Prometheus metrics",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Prometheus text exposition format.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "operationId": "openapi",
+        "summary": "This OpenAPI document",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The OpenAPI 3.1 description of this API.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pic/check": {
+      "post": {
+        "tags": [
+          "Images"
+        ],
+        "operationId": "checkImage",
+        "summary": "Legacy NSFW boolean check",
+        "requestBody": {
+          "$ref": "#/components/requestBodies/PicRequest"
+        },
+        "responses": {
+          "200": {
+            "description": "The legacy flags for one image.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/pic/labels": {
+      "post": {
+        "tags": [
+          "Images"
+        ],
+        "operationId": "labelsImage",
+        "summary": "Five legacy label probabilities",
+        "requestBody": {
+          "$ref": "#/components/requestBodies/PicRequest"
+        },
+        "responses": {
+          "200": {
+            "description": "Probabilities for drawings, hentai, neutral, porn and sexy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/pic/analyze": {
+      "post": {
+        "tags": [
+          "Images"
+        ],
+        "operationId": "analyzeImage",
+        "summary": "Full analysis with verdict and reasons",
+        "requestBody": {
+          "$ref": "#/components/requestBodies/PicRequest"
+        },
+        "responses": {
+          "200": {
+            "description": "Verdict, scores, detections and the rules that produced the verdict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyzeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/pic/annotate": {
+      "post": {
+        "tags": [
+          "Images"
+        ],
+        "operationId": "annotateImage",
+        "summary": "Annotated evidence image",
+        "description": "Returns the analyzed image with a verdict badge, detection boxes, class labels and scores. The image is rendered in memory and never stored.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnotateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The annotated image. The verdict and score are repeated in headers.",
+            "headers": {
+              "X-NSFW-Verdict": {
+                "description": "sfw, suggestive or explicit.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "sfw",
+                    "suggestive",
+                    "explicit"
+                  ]
+                }
+              },
+              "X-NSFW-Score": {
+                "description": "The NSFW score used for the verdict.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-NSFW-Detections": {
+                "description": "Number of detection boxes drawn.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/pic/upload": {
+      "post": {
+        "tags": [
+          "Images"
+        ],
+        "operationId": "uploadImage",
+        "summary": "Raw image upload",
+        "description": "The request body is the image itself. The response is the same as /pic/check.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The legacy flags for one image.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/pic/batch": {
+      "post": {
+        "tags": [
+          "Batches"
+        ],
+        "operationId": "batchImages",
+        "summary": "Analyze several images",
+        "description": "Send JSON with up to BATCH_MAX_IMAGES entries, or multipart form data with one file field per image.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    }
+                  },
+                  "sensitivity": {
+                    "type": "number",
+                    "minimum": 0.1,
+                    "maximum": 10
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One result per image.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/video/check": {
+      "post": {
+        "tags": [
+          "Batches"
+        ],
+        "operationId": "checkVideo",
+        "summary": "Analyze sampled video frames",
+        "description": "Samples frames with ffmpeg, analyzes each frame and returns the worst verdict together with the per-frame results.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "sensitivity": {
+                    "type": "number",
+                    "minimum": 0.1,
+                    "maximum": 10
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The video summary and sampled frames.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "description": "ffmpeg is not available."
+          }
+        }
+      }
+    },
+    "/jobs": {
+      "post": {
+        "tags": [
+          "Jobs"
+        ],
+        "operationId": "submitJob",
+        "summary": "Start a background job",
+        "description": "A JSON body starts a batch job; a multipart body with file starts a video job. The optional callbackUrl receives the finished job.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchJobRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "sensitivity": {
+                    "type": "number",
+                    "minimum": 0.1,
+                    "maximum": 10
+                  },
+                  "callbackUrl": {
+                    "type": "string",
+                    "format": "uri"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The job is queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Jobs"
+        ],
+        "operationId": "listJobs",
+        "summary": "List kept jobs",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "running",
+                "done",
+                "failed",
+                "canceled"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Kept jobs, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/jobs/{id}": {
+      "get": {
+        "tags": [
+          "Jobs"
+        ],
+        "operationId": "getJob",
+        "summary": "Get one job",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/JobID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The job state and result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "The job is unknown or expired."
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Jobs"
+        ],
+        "operationId": "cancelJob",
+        "summary": "Cancel a job",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/JobID"
+          }
+        ],
+        "responses": {
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "The job is unknown or expired."
+          },
+          "200": {
+            "description": "The job is canceled or will stop.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The job has already finished."
+          }
+        }
+      }
+    },
+    "/jobs/{id}/events": {
+      "get": {
+        "tags": [
+          "Jobs"
+        ],
+        "operationId": "jobEvents",
+        "summary": "Stream job state changes",
+        "description": "Server-sent events named after the job state. The stream ends when the job finishes.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/JobID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A text/event-stream of job states.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "The job is unknown or expired."
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "ApiKeyAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key",
+        "description": "Required when API_KEYS is configured."
+      }
+    },
+    "parameters": {
+      "JobID": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "requestBodies": {
+      "PicRequest": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PicRequest"
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "The request is invalid.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "The API key is missing or wrong.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "TooLarge": {
+        "description": "The image or request exceeds a configured limit.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "The rate limit is exhausted.",
+        "headers": {
+          "Retry-After": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "PingResponse": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "examples": [
+              "OK"
+            ]
+          }
+        }
+      },
+      "ReadyResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "message",
+          "video"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "examples": [
+              "ok"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "examples": [
+              "success"
+            ]
+          },
+          "video": {
+            "type": "boolean",
+            "description": "Whether video scanning is available."
+          }
+        }
+      },
+      "PicRequest": {
+        "type": "object",
+        "description": "Exactly one of base64 and url is required. A data URL prefix is accepted in base64.",
+        "properties": {
+          "base64": {
+            "type": "string",
+            "description": "The image as base64 or as a data URL."
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "A public http or https image URL. Private addresses are rejected unless URL_ALLOW_PRIVATE=true.",
+            "maxLength": 2048
+          },
+          "filename": {
+            "type": "string",
+            "description": "Optional file name for logs."
+          },
+          "sensitivity": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 10,
+            "default": 1,
+            "description": "Higher values flag more images."
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "base64"
+            ]
+          },
+          {
+            "required": [
+              "url"
+            ]
+          }
+        ]
+      },
+      "AnnotateRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PicRequest"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "maxWidth": {
+                "type": "integer",
+                "minimum": 320,
+                "maximum": 4096,
+                "default": 1280
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "png",
+                  "jpeg"
+                ],
+                "default": "png"
+              }
+            }
+          }
+        ]
+      },
+      "CheckResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "message",
+          "nsfwText",
+          "nsfwPic"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "nsfwText": {
+            "type": "boolean"
+          },
+          "nsfwPic": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LabelsResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "message",
+          "drawings",
+          "hentai",
+          "neutral",
+          "porn",
+          "sexy",
+          "nsfwText"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "drawings": {
+            "type": "number"
+          },
+          "hentai": {
+            "type": "number"
+          },
+          "neutral": {
+            "type": "number"
+          },
+          "porn": {
+            "type": "number"
+          },
+          "sexy": {
+            "type": "number"
+          },
+          "nsfwText": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AnalyzeResponse": {
+        "type": "object",
+        "description": "The analysis envelope with the verdict, scores, detections and reasons.",
+        "required": [
+          "status",
+          "message",
+          "nsfwText",
+          "verdict",
+          "nsfw",
+          "labels",
+          "detections"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "nsfwText": {
+            "type": "boolean"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/Verdict"
+          },
+          "nsfw": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "labels": {
+            "$ref": "#/components/schemas/Labels"
+          },
+          "photo": {
+            "$ref": "#/components/schemas/ClassifierOutput"
+          },
+          "anime": {
+            "$ref": "#/components/schemas/ClassifierOutput"
+          },
+          "detections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Detection"
+            }
+          },
+          "reasons": {
+            "type": "array",
+            "description": "The rules that produced the verdict, when the verdict is not sfw.",
+            "items": {
+              "$ref": "#/components/schemas/Reason"
+            }
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelInfo"
+            }
+          },
+          "elapsedMs": {
+            "type": "integer"
+          }
+        }
+      },
+      "Verdict": {
+        "type": "string",
+        "enum": [
+          "sfw",
+          "suggestive",
+          "explicit"
+        ]
+      },
+      "Labels": {
+        "type": "object",
+        "required": [
+          "drawings",
+          "hentai",
+          "neutral",
+          "porn",
+          "sexy"
+        ],
+        "properties": {
+          "drawings": {
+            "type": "number"
+          },
+          "hentai": {
+            "type": "number"
+          },
+          "neutral": {
+            "type": "number"
+          },
+          "porn": {
+            "type": "number"
+          },
+          "sexy": {
+            "type": "number"
+          }
+        }
+      },
+      "ClassifierOutput": {
+        "type": "object",
+        "required": [
+          "model",
+          "scores"
+        ],
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "scores": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "Detection": {
+        "type": "object",
+        "required": [
+          "label",
+          "score",
+          "box"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "box": {
+            "$ref": "#/components/schemas/Box"
+          }
+        }
+      },
+      "Box": {
+        "type": "object",
+        "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "w": {
+            "type": "number"
+          },
+          "h": {
+            "type": "number"
+          }
+        }
+      },
+      "Reason": {
+        "type": "object",
+        "required": [
+          "rule",
+          "label",
+          "score",
+          "threshold",
+          "verdict"
+        ],
+        "properties": {
+          "rule": {
+            "type": "string",
+            "enum": [
+              "label",
+              "anime",
+              "detection"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "examples": [
+              "porn",
+              "r15",
+              "FEMALE_BREAST_EXPOSED"
+            ]
+          },
+          "score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "threshold": {
+            "type": "number",
+            "description": "The effective threshold after the sensitivity scale."
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/Verdict"
+          }
+        }
+      },
+      "ModelInfo": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        }
+      },
+      "BatchRequest": {
+        "type": "object",
+        "required": [
+          "images"
+        ],
+        "properties": {
+          "images": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/PicRequest"
+            }
+          }
+        }
+      },
+      "BatchJobRequest": {
+        "type": "object",
+        "required": [
+          "images"
+        ],
+        "properties": {
+          "images": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/PicRequest"
+            }
+          },
+          "callbackUrl": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      },
+      "BatchResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "message",
+          "results"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "results": {
+            "type": "array",
+            "description": "A check response or an error response per image.",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/CheckResponse"
+                },
+                {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "VideoSummary": {
+        "type": "object",
+        "required": [
+          "verdict",
+          "nsfw",
+          "framesAnalyzed",
+          "explicitFrames",
+          "suggestiveFrames",
+          "elapsedMs"
+        ],
+        "properties": {
+          "verdict": {
+            "$ref": "#/components/schemas/Verdict"
+          },
+          "nsfw": {
+            "type": "number"
+          },
+          "framesAnalyzed": {
+            "type": "integer"
+          },
+          "explicitFrames": {
+            "type": "integer"
+          },
+          "suggestiveFrames": {
+            "type": "integer"
+          },
+          "elapsedMs": {
+            "type": "integer"
+          }
+        }
+      },
+      "VideoFrame": {
+        "type": "object",
+        "required": [
+          "index",
+          "timeMs",
+          "analysis"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer"
+          },
+          "timeMs": {
+            "type": "integer"
+          },
+          "analysis": {
+            "$ref": "#/components/schemas/Analysis"
+          }
+        }
+      },
+      "VideoResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "message",
+          "summary",
+          "frames"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/VideoSummary"
+          },
+          "frames": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VideoFrame"
+            }
+          }
+        }
+      },
+      "Analysis": {
+        "type": "object",
+        "required": [
+          "verdict",
+          "nsfw",
+          "labels",
+          "detections"
+        ],
+        "properties": {
+          "verdict": {
+            "$ref": "#/components/schemas/Verdict"
+          },
+          "nsfw": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "labels": {
+            "$ref": "#/components/schemas/Labels"
+          },
+          "photo": {
+            "$ref": "#/components/schemas/ClassifierOutput"
+          },
+          "anime": {
+            "$ref": "#/components/schemas/ClassifierOutput"
+          },
+          "detections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Detection"
+            }
+          },
+          "reasons": {
+            "type": "array",
+            "description": "The rules that produced the verdict, when the verdict is not sfw.",
+            "items": {
+              "$ref": "#/components/schemas/Reason"
+            }
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelInfo"
+            }
+          },
+          "elapsedMs": {
+            "type": "integer"
+          }
+        }
+      },
+      "Job": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "batch",
+              "video"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "canceled"
+            ]
+          },
+          "result": {},
+          "error": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "JobEnvelope": {
+        "type": "object",
+        "required": [
+          "status",
+          "message",
+          "job"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "job": {
+            "$ref": "#/components/schemas/Job"
+          }
+        }
+      },
+      "JobList": {
+        "type": "object",
+        "required": [
+          "status",
+          "message",
+          "jobs",
+          "counts"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Job"
+            }
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "hasError",
+          "errorMessage"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "examples": [
+              "FAIL"
+            ]
+          },
+          "hasError": {
+            "type": "boolean",
+            "examples": [
+              true
+            ]
+          },
+          "errorMessage": {
+            "type": "string"
+          }
+        }
+      },
+      "StatusMessage": {
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

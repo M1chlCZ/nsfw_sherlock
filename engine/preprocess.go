@@ -67,6 +67,13 @@ var (
 	defaultLimits = Limits{MaxBytes: 20 << 20, MaxPixels: 50_000_000}
 )
 
+// DecodeImage decodes data and enforces limits. It applies the same guard as
+// AnalyzeWith and is used by callers that need the decoded image, such as the
+// annotation renderer.
+func DecodeImage(data []byte, limits Limits) (image.Image, error) {
+	return decodeImage(data, limits)
+}
+
 func decodeImage(data []byte, limits Limits) (image.Image, error) {
 	if limits.MaxBytes > 0 && int64(len(data)) > limits.MaxBytes {
 		return nil, fmt.Errorf("%w: %d bytes", ErrImageTooLarge, len(data))

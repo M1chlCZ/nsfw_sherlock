@@ -16,6 +16,7 @@ import (
 
 	"nsfw_sherlock/config"
 	"nsfw_sherlock/engine"
+	"nsfw_sherlock/internal/netguard"
 	"nsfw_sherlock/internal/ocrguard"
 	"nsfw_sherlock/internal/video"
 	"nsfw_sherlock/utils"
@@ -58,6 +59,8 @@ type handlers struct {
 	timeout        time.Duration
 	batchMax       int
 	maxImageBytes  int64
+	maxImagePixels int64
+	imageURL       *netguard.Fetcher
 	cache          *responseCache
 	metrics        *metricsState
 	video          video.Extractor
@@ -88,12 +91,14 @@ func newApp(
 	}
 
 	h := &handlers{
-		analyzer:      analyzer,
-		checker:       ocrguard.Guard(checker, ocrConcurrency, ocrTimeout),
-		timeout:       analyzeTimeout,
-		batchMax:      max(cfg.BatchMaxImages, 1),
-		maxImageBytes: cfg.MaxImageBytes,
-		video:         video.New(cfg.FFmpegPath),
+		analyzer:       analyzer,
+		checker:        ocrguard.Guard(checker, ocrConcurrency, ocrTimeout),
+		timeout:        analyzeTimeout,
+		batchMax:       max(cfg.BatchMaxImages, 1),
+		maxImageBytes:  cfg.MaxImageBytes,
+		maxImagePixels: cfg.MaxImagePixels,
+		imageURL:       netguard.New(cfg.MaxImageBytes, cfg.URLAllowPrivate),
+		video:          video.New(cfg.FFmpegPath),
 		videoLimits: video.Limits{
 			FPS:       cfg.VideoSampleFPS,
 			MaxFrames: cfg.VideoMaxFrames,
@@ -150,8 +155,10 @@ func newApp(
 	app.Post("/pic/check", limit, h.picCheck)
 	app.Post("/pic/labels", limit, h.picLabels)
 	app.Post("/pic/analyze", limit, h.picAnalyze)
+	app.Post("/pic/annotate", limit, h.picAnnotate)
 	app.Post("/pic/batch", limit, h.picBatch)
 	app.Post("/pic/upload", limit, h.picUpload)
+	app.Get("/openapi.json", h.openapi)
 	app.Post("/video/check", limit, h.videoCheck)
 	app.Post("/jobs", limit, h.submitJob)
 	app.Get("/jobs", h.listJobs)
@@ -222,6 +229,7 @@ func (h *handlers) ready(c fiber.Ctx) error {
 
 type picRequest struct {
 	Base64      string  `json:"base64"`
+	URL         string  `json:"url"`
 	Filename    string  `json:"filename"`
 	Sensitivity float64 `json:"sensitivity"`
 }
@@ -347,17 +355,11 @@ func (h *handlers) picData(c fiber.Ctx) ([]byte, float64, bool) {
 		_ = utils.ReportError(c, err.Error(), fiber.StatusBadRequest)
 		return nil, 0, false
 	}
-	if req.Base64 == "" {
-		_ = utils.ReportError(c, "Bad Request", fiber.StatusBadRequest)
+	if err := validateSensitivity(req.Sensitivity); err != nil {
+		_ = utils.ReportError(c, err.Error(), fiber.StatusBadRequest)
 		return nil, 0, false
 	}
-	if req.Sensitivity != 0 &&
-		(math.IsNaN(req.Sensitivity) || math.IsInf(req.Sensitivity, 0) ||
-			req.Sensitivity < 0.1 || req.Sensitivity > 10) {
-		_ = utils.ReportError(c, "sensitivity must be between 0.1 and 10", fiber.StatusBadRequest)
-		return nil, 0, false
-	}
-	data, err := utils.DecodePayload(req.Base64)
+	data, err := h.resolvePic(c.Context(), req)
 	if err != nil {
 		_ = utils.ReportError(c, err.Error(), fiber.StatusBadRequest)
 		return nil, 0, false
@@ -477,15 +479,10 @@ func (h *handlers) analyzeBatch(ctx context.Context, images []picRequest) []any 
 }
 
 func (h *handlers) checkOne(ctx context.Context, req picRequest) any {
-	if req.Base64 == "" {
-		return utils.ErrorResult("Bad Request")
+	if err := validateSensitivity(req.Sensitivity); err != nil {
+		return utils.ErrorResult(err.Error())
 	}
-	if req.Sensitivity != 0 &&
-		(math.IsNaN(req.Sensitivity) || math.IsInf(req.Sensitivity, 0) ||
-			req.Sensitivity < 0.1 || req.Sensitivity > 10) {
-		return utils.ErrorResult("sensitivity must be between 0.1 and 10")
-	}
-	data, err := utils.DecodePayload(req.Base64)
+	data, err := h.resolvePic(ctx, req)
 	if err != nil {
 		return utils.ErrorResult(err.Error())
 	}
