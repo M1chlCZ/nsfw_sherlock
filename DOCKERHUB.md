@@ -133,7 +133,7 @@ helm install nsfw-sherlock deploy/helm/nsfw-sherlock --set 'auth.apiKeys[0]=repl
 ### NVIDIA · CUDA
 
 Install an NVIDIA driver compatible with CUDA 13.0 and the NVIDIA Container Toolkit.
-CUDA images are tagged with a `-cuda` suffix, for example `v1.5.0-cuda` and `latest-cuda`.
+CUDA images are tagged with a `-cuda` suffix, for example `v1.5.1-cuda` and `latest-cuda`.
 
 ```sh
 docker run --gpus all -p 4000:4000 m1chl/nsfw-sherlock:latest-cuda
