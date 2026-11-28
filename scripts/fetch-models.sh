@@ -6,7 +6,7 @@ MANIFEST="models/manifest.json"
 MODELS_DIR_ARG=""
 FORCE=0
 ORT_ONLY=0
-ORT_VERSION="1.29.0"
+ORT_VERSION="1.31.1"
 ORT_SHA256=""
 LIB_DIR="lib"
 
@@ -30,9 +30,9 @@ Options:
                      (default: $MODELS_DIR when set, otherwise ./assets/models)
   --force            download even when the file is already present
   --ort-only         download ONNX Runtime into ./lib and skip the models
-  --ort-version VER  ONNX Runtime version to download (default: 1.29.0)
-  --ort-sha256 HEX   SHA-256 of the ONNX Runtime archive; overrides the
-                     pinned digest and is required for unpinned versions
+  --ort-version VER  ONNX Runtime version to download (default: 1.31.1)
+  --ort-sha256 HEX   SHA-256 of the ONNX Runtime wheel; overrides the
+                     pinned digest
   --help             print this help and exit
 
 Environment:
@@ -46,15 +46,16 @@ Environment:
                      http:// model URLs are accepted as well. The default
                      (unset) accepts only absolute https:// URLs.
 
---ort-only downloads the official ONNX Runtime release for the host OS and
-architecture: macOS arm64 and Linux x86_64/aarch64 at any released version,
-macOS x86_64 (Intel) only up to 1.23.2 (use --ort-version 1.23.2). It
+--ort-only downloads the ONNX Runtime PyPI wheel for the host OS and
+architecture: macOS arm64 and Linux x86_64/aarch64 at 1.31.1, and
+macOS x86_64 (Intel) only at 1.23.2 (use --ort-version 1.23.2). It
 extracts the libonnxruntime shared libraries and symlinks into ./lib,
 replacing existing files atomically, and verifies that libonnxruntime.dylib
 (macOS) or libonnxruntime.so (Linux) exists. The downloaded archive is
-checked against a pinned SHA-256 digest (1.29.0 on every platform, plus
-1.23.2 for macOS Intel) before extraction; other versions require
---ort-sha256. Re-run with --force to replace an existing install.
+checked against a pinned SHA-256 digest (1.31.1 on every platform, plus
+1.23.2 for macOS Intel) before extraction; other versions have no pinned
+wheel, so set ORT_LIB to an existing library instead. Re-run with --force
+to replace an existing install.
 
 Exit status: 0 on success, 1 on download or verification failure, 2 on
 usage errors.
@@ -143,19 +144,27 @@ check_hash() {
   [ "$HASH" = "$want_lc" ]
 }
 
-pinned_ort_sha256() {
+pinned_ort() {
   case "$1" in
-    onnxruntime-osx-arm64-1.29.0.tgz)
-      printf '%s\n' "d0706fc34f315d8c88639d0a8c81f2e09e815f282cabed3493c06a054352cf92"
+    onnxruntime-1.31.1-cp312-cp312-macosx_14_0_arm64.whl)
+      printf '%s\n%s\n' \
+        "https://files.pythonhosted.org/packages/0e/f7/cecc0efeeea83bff2f7789ae1b80f27fa0f0210d6d9d66d1f0031a6b5e47/onnxruntime-1.31.1-cp312-cp312-macosx_14_0_arm64.whl" \
+        "96dd2564b10ea7153ad9c207e7cd8e5917cb3ba521e0e0a62ac03486fdc8d56c"
       ;;
-    onnxruntime-osx-x86_64-1.23.2.tgz)
-      printf '%s\n' "d10359e16347b57d9959f7e80a225a5b4a66ed7d7e007274a15cae86836485a6"
+    onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_x86_64.whl)
+      printf '%s\n%s\n' \
+        "https://files.pythonhosted.org/packages/eb/27/c6a823bac55b2977bea2027c3ec9393a2c1002cb9a09eb40354563e02730/onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_x86_64.whl" \
+        "1f3dea47f2f0e5117c2404cea7d21fd253ae7836a3bf167a501cdfbb2600d536"
       ;;
-    onnxruntime-linux-x64-1.29.0.tgz)
-      printf '%s\n' "c3fddc4f139a045b0c4902c57410f0694f1c2fdf9b6939fbe38b1aeae7cd14ba"
+    onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_aarch64.whl)
+      printf '%s\n%s\n' \
+        "https://files.pythonhosted.org/packages/ba/e4/1ed1a7a5f4702d899091fa2b976d377995250c307326ec8dc9ae6378aa13/onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_aarch64.whl" \
+        "0b9a492176886992e0e875f06bc0367e333f5fff11711a2d642e18b02f3009cc"
       ;;
-    onnxruntime-linux-aarch64-1.29.0.tgz)
-      printf '%s\n' "e1799098ebc054b370f6176a450f158720f297818c613e5dc99b92e2ec82346f"
+    onnxruntime-1.23.2-cp312-cp312-macosx_13_0_x86_64.whl)
+      printf '%s\n%s\n' \
+        "https://files.pythonhosted.org/packages/91/9d/a81aafd899b900101988ead7fb14974c8a58695338ab6a0f3d6b0100f30b/onnxruntime-1.23.2-cp312-cp312-macosx_13_0_x86_64.whl" \
+        "218295a8acae83905f6f1aed8cacb8e3eb3bd7513a13fe4ba3b2664a19fc4a6b"
       ;;
     *)
       return 1
@@ -318,26 +327,26 @@ PY
 }
 
 fetch_ort() {
-  local os arch asset libname sha target url tmp src stage entry
-  require_tools curl tar
+  local os arch asset libname sha url tmp src stage entry pinned versioned
+  require_tools curl python3
 
   os="$(uname -s)"
   arch="$(uname -m)"
   case "$os/$arch" in
     Darwin/arm64 | Darwin/aarch64)
-      asset="onnxruntime-osx-arm64-${ORT_VERSION}.tgz"
+      asset="onnxruntime-${ORT_VERSION}-cp312-cp312-macosx_14_0_arm64.whl"
       libname="libonnxruntime.dylib"
       ;;
     Darwin/x86_64)
-      asset="onnxruntime-osx-x86_64-${ORT_VERSION}.tgz"
+      asset="onnxruntime-${ORT_VERSION}-cp312-cp312-macosx_13_0_x86_64.whl"
       libname="libonnxruntime.dylib"
       ;;
     Linux/x86_64)
-      asset="onnxruntime-linux-x64-${ORT_VERSION}.tgz"
+      asset="onnxruntime-${ORT_VERSION}-cp312-cp312-manylinux_2_28_x86_64.whl"
       libname="libonnxruntime.so"
       ;;
     Linux/aarch64 | Linux/arm64)
-      asset="onnxruntime-linux-aarch64-${ORT_VERSION}.tgz"
+      asset="onnxruntime-${ORT_VERSION}-cp312-cp312-manylinux_2_28_aarch64.whl"
       libname="libonnxruntime.so"
       ;;
     *)
@@ -356,10 +365,11 @@ fetch_ort() {
     fail "ONNX Runtime ${ORT_VERSION} has no macOS x86_64 (Intel) build: Intel support ended after 1.23.2; re-run with --ort-version 1.23.2 or set ORT_LIB to an existing library"
   fi
 
-  sha="$ORT_SHA256"
-  if [ -z "$sha" ] && ! sha="$(pinned_ort_sha256 "$asset")"; then
-    fail "onnxruntime ${ORT_VERSION}: no pinned sha256 for $asset; pass --ort-sha256 HEX"
+  if ! pinned="$(pinned_ort "$asset")"; then
+    fail "onnxruntime ${ORT_VERSION}: no pinned wheel for $asset; set ORT_LIB to an existing library or pass --ort-version 1.31.1"
   fi
+  url="$(printf '%s\n' "$pinned" | sed -n '1p')"
+  sha="${ORT_SHA256:-$(printf '%s\n' "$pinned" | sed -n '2p')}"
   validate_sha256 "$sha" "onnxruntime $asset"
 
   if ! mkdir -p -- "$LIB_DIR"; then
@@ -369,7 +379,6 @@ fetch_ort() {
     fail "onnxruntime: could not create a temporary directory"
   fi
   tmp="$ORT_TMP"
-  url="https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${asset}"
   info "onnxruntime ${ORT_VERSION}: downloading $asset"
   if ! curl_fetch "$url" "$tmp/$asset"; then
     fail "onnxruntime: download failed: $url"
@@ -380,12 +389,35 @@ fetch_ort() {
   fi
   info "onnxruntime ${ORT_VERSION}: sha256 verified ($asset)"
   info "onnxruntime ${ORT_VERSION}: extracting $asset"
-  if ! tar -C "$tmp" -xzf "$tmp/$asset"; then
+  mkdir -p "$tmp/extract"
+  if ! python3 - "$tmp/$asset" "$tmp/extract" <<'PY'
+import os
+import sys
+import zipfile
+
+wheel, output = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(wheel) as archive:
+    for name in archive.namelist():
+        if not name.startswith("onnxruntime/capi/libonnxruntime"):
+            continue
+        target = os.path.join(output, os.path.basename(name))
+        with archive.open(name) as source, open(target, "wb") as destination:
+            destination.write(source.read())
+        os.chmod(target, 0o755)
+PY
+  then
     fail "onnxruntime: could not extract $asset"
   fi
-  src="$tmp/${asset%.tgz}/lib"
-  if [ ! -d "$src" ]; then
-    fail "onnxruntime: unexpected archive layout, no lib directory at $src"
+  src="$tmp/extract"
+  case "$libname" in
+    libonnxruntime.dylib) versioned="libonnxruntime.${ORT_VERSION}.dylib" ;;
+    libonnxruntime.so) versioned="libonnxruntime.so.${ORT_VERSION}" ;;
+  esac
+  if [ ! -f "$src/$versioned" ]; then
+    fail "onnxruntime: wheel did not contain $versioned"
+  fi
+  if ! ln -sf "$versioned" "$src/$libname"; then
+    fail "onnxruntime: could not link $libname"
   fi
 
   # Stage inside $LIB_DIR so each install is a same-filesystem rename, never a delete-then-copy.
@@ -401,7 +433,7 @@ fetch_ort() {
       fail "onnxruntime: could not stage $entry"
   done
   if [ ! -e "$stage/$libname" ]; then
-    fail "onnxruntime: archive did not contain $libname"
+    fail "onnxruntime: wheel did not contain $libname"
   fi
   chmod 755 "$stage"/libonnxruntime* ||
     fail "onnxruntime: could not mark the library executable"
@@ -483,7 +515,7 @@ done
 
 case "$ORT_VERSION" in
   "" | *[!0-9.]* | [!0-9]*)
-    printf 'fetch-models: error: invalid --ort-version: %s (expected digits and dots, e.g. 1.29.0)\n' "$ORT_VERSION" >&2
+    printf 'fetch-models: error: invalid --ort-version: %s (expected digits and dots, e.g. 1.31.1)\n' "$ORT_VERSION" >&2
     exit 2
     ;;
 esac
