@@ -1,5 +1,14 @@
 package engine
 
+import "sort"
+
+// Rule values for [Reason.Rule].
+const (
+	RuleLabel     = "label"
+	RuleAnime     = "anime"
+	RuleDetection = "detection"
+)
+
 // ModelOutput is one model's scores tagged with its manifest role.
 type ModelOutput struct {
 	ID     string
@@ -50,6 +59,20 @@ const (
 	SexyLowWeight = 0.5
 )
 
+// Reason explains one rule that produced the verdict.
+type Reason struct {
+	// Rule is the source of the score: "label", "anime" or "detection".
+	Rule string `json:"rule"`
+	// Label is the classifier label or detector class.
+	Label string `json:"label"`
+	// Score is the model score that crossed the threshold.
+	Score float32 `json:"score"`
+	// Threshold is the effective threshold after the sensitivity scale.
+	Threshold float32 `json:"threshold"`
+	// Verdict is the verdict this rule supports: "explicit" or "suggestive".
+	Verdict string `json:"verdict"`
+}
+
 // Analysis is the combined result for one image.
 type Analysis struct {
 	Verdict    string            `json:"verdict"`
@@ -58,6 +81,7 @@ type Analysis struct {
 	Photo      *ClassifierOutput `json:"photo,omitempty"`
 	Anime      *ClassifierOutput `json:"anime,omitempty"`
 	Detections []Detection       `json:"detections"`
+	Reasons    []Reason          `json:"reasons,omitempty"`
 	Models     []ModelInfo       `json:"models,omitempty"`
 	ElapsedMs  int64             `json:"elapsedMs"`
 
@@ -164,9 +188,96 @@ func CombineWith(
 		Photo:             photo,
 		Anime:             anime,
 		Detections:        detections,
+		Reasons:           verdictReasons(verdict, labels, animeR15, detections, explicit, suggestive, scale),
 		explicitDetection: detExplicit >= ThresholdDetectionExplicit/scale,
 		sensitivity:       sensitivity,
 	}
+}
+
+const maxReasons = 8
+
+func verdictReasons(
+	verdict string,
+	labels Labels,
+	animeR15 float32,
+	detections []Detection,
+	explicit, suggestive map[string]struct{},
+	scale float32,
+) []Reason {
+	if verdict == VerdictSFW {
+		return nil
+	}
+	var reasons []Reason
+	if verdict == VerdictExplicit {
+		reasons = appendLabelReason(reasons, RuleLabel, "porn", labels.Porn, ThresholdPornExplicit/scale, verdict)
+		reasons = appendLabelReason(reasons, RuleLabel, "hentai", labels.Hentai, ThresholdHentaiExplicit/scale, verdict)
+		reasons = appendDetectionReasons(reasons, detections, explicit, ThresholdDetectionExplicit/scale, verdict)
+	} else {
+		reasons = appendLabelReason(reasons, RuleLabel, "sexy", labels.Sexy, ThresholdSexySuggestive/scale, verdict)
+		reasons = appendLabelReason(reasons, RuleAnime, "r15", animeR15, ThresholdAnimeR15Suggestive/scale, verdict)
+		reasons = appendDetectionReasons(reasons, detections, suggestive, ThresholdDetectionSuggestive/scale, verdict)
+	}
+	sort.SliceStable(reasons, func(i, j int) bool {
+		if reasons[i].Score != reasons[j].Score {
+			return reasons[i].Score > reasons[j].Score
+		}
+		return reasons[i].Label < reasons[j].Label
+	})
+	if len(reasons) > maxReasons {
+		reasons = reasons[:maxReasons]
+	}
+	return reasons
+}
+
+func appendLabelReason(
+	reasons []Reason,
+	rule, label string,
+	score, threshold float32,
+	verdict string,
+) []Reason {
+	if score < threshold {
+		return reasons
+	}
+	return append(reasons, Reason{
+		Rule:      rule,
+		Label:     label,
+		Score:     score,
+		Threshold: threshold,
+		Verdict:   verdict,
+	})
+}
+
+func appendDetectionReasons(
+	reasons []Reason,
+	detections []Detection,
+	classes map[string]struct{},
+	threshold float32,
+	verdict string,
+) []Reason {
+	top := make(map[string]float32, len(detections))
+	for _, detection := range detections {
+		if _, ok := classes[detection.Label]; !ok || detection.Score < threshold {
+			continue
+		}
+		if detection.Score > top[detection.Label] {
+			top[detection.Label] = detection.Score
+		}
+	}
+	labels := make([]string, 0, len(top))
+	for label := range top {
+		labels = append(labels, label)
+	}
+	sort.Strings(labels)
+	for _, label := range labels {
+		reasons = append(reasons, Reason{
+			Rule:      RuleDetection,
+			Label:     label,
+			Score:     top[label],
+			Threshold: threshold,
+			Verdict:   verdict,
+		})
+	}
+	return reasons
 }
 
 // LegacyNSFW reproduces the legacy /pic/check boolean: the original Labels.NSFW thresholds, an explicit hentai label, or an explicit-class detection at the explicit threshold.

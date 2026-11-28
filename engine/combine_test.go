@@ -599,3 +599,118 @@ func TestCombineWithSensitivity(t *testing.T) {
 		t.Error("sensitivity 0.5 must not flag porn 0.15 in the legacy check")
 	}
 }
+
+func TestCombineReasons(t *testing.T) {
+	photo := classifierOutput("photo", RolePhoto, map[string]float32{"high": 0.9, "neutral": 0.05})
+
+	got := Combine("balanced", []ModelOutput{photo}, nil, combineRules)
+	if len(got.Reasons) != 1 {
+		t.Fatalf("Reasons = %+v, want 1", got.Reasons)
+	}
+	reason := got.Reasons[0]
+	if reason.Rule != RuleLabel || reason.Label != "porn" || reason.Verdict != VerdictExplicit {
+		t.Errorf("Reason = %+v, want label porn explicit", reason)
+	}
+	if !closeEnough(reason.Score, 0.9) || !closeEnough(reason.Threshold, ThresholdPornExplicit) {
+		t.Errorf("Reason scores = %v/%v, want 0.9/0.5", reason.Score, reason.Threshold)
+	}
+
+	safePhoto := classifierOutput("photo", RolePhoto, map[string]float32{"neutral": 0.99})
+	detectionReasons := Combine("balanced", []ModelOutput{safePhoto},
+		[]Detection{detection("EXPOSED", 0.8)}, combineRules).Reasons
+	if len(detectionReasons) != 1 || detectionReasons[0].Rule != RuleDetection ||
+		detectionReasons[0].Label != "EXPOSED" {
+		t.Fatalf("detection Reasons = %+v, want one EXPOSED detection", detectionReasons)
+	}
+	if !closeEnough(detectionReasons[0].Threshold, ThresholdDetectionExplicit) {
+		t.Errorf("detection threshold = %v, want %v", detectionReasons[0].Threshold, ThresholdDetectionExplicit)
+	}
+}
+
+func TestCombineReasonsSuggestiveOnly(t *testing.T) {
+	outputs := []ModelOutput{classifierOutput("photo", RolePhoto,
+		map[string]float32{"medium": 0.7, "high": 0.1, "neutral": 0.1})}
+	got := Combine("balanced", outputs, []Detection{detection("EXPOSED", 0.9)}, combineRules)
+	if got.Verdict != VerdictExplicit {
+		t.Fatalf("Verdict = %q, want explicit", got.Verdict)
+	}
+	for _, reason := range got.Reasons {
+		if reason.Verdict != VerdictExplicit {
+			t.Errorf("Reason = %+v supports %q, want explicit only", reason, reason.Verdict)
+		}
+	}
+
+	anime := classifierOutput("anime", RoleAnime, map[string]float32{"safe": 0.2, "r15": 0.7, "r18": 0.1})
+	suggestive := Combine("balanced", []ModelOutput{anime}, nil, combineRules)
+	if suggestive.Verdict != VerdictSuggestive {
+		t.Fatalf("Verdict = %q, want suggestive", suggestive.Verdict)
+	}
+	if len(suggestive.Reasons) != 1 || suggestive.Reasons[0].Rule != RuleAnime ||
+		suggestive.Reasons[0].Label != "r15" || suggestive.Reasons[0].Verdict != VerdictSuggestive {
+		t.Fatalf("anime Reasons = %+v, want one r15 reason", suggestive.Reasons)
+	}
+}
+
+func TestCombineReasonsEmptyForSafeAndSensitivity(t *testing.T) {
+	safe := Combine("balanced", []ModelOutput{classifierOutput("photo", RolePhoto,
+		map[string]float32{"neutral": 0.99})}, nil, combineRules)
+	if safe.Reasons != nil {
+		t.Errorf("safe Reasons = %+v, want nil", safe.Reasons)
+	}
+
+	photo := classifierOutput("photo", RolePhoto, map[string]float32{"high": 0.3, "neutral": 0.7})
+	scaled := CombineWith("balanced", []ModelOutput{photo}, nil, combineRules, 2)
+	if scaled.Verdict != VerdictExplicit {
+		t.Fatalf("Verdict = %q, want explicit", scaled.Verdict)
+	}
+	if len(scaled.Reasons) != 1 || !closeEnough(scaled.Reasons[0].Threshold, ThresholdPornExplicit/2) {
+		t.Fatalf("scaled Reasons = %+v, want threshold 0.25", scaled.Reasons)
+	}
+}
+
+func TestCombineReasonsDeduplicateAndCap(t *testing.T) {
+	safePhoto := classifierOutput("photo", RolePhoto, map[string]float32{"neutral": 0.99})
+	dets := []Detection{
+		detection("EXPOSED", 0.4),
+		detection("EXPOSED", 0.9),
+		detection("COVERED", 0.95),
+	}
+	got := Combine("balanced", []ModelOutput{safePhoto}, dets, combineRules)
+	if len(got.Reasons) != 1 {
+		t.Fatalf("Reasons = %+v, want only explicit reasons", got.Reasons)
+	}
+	if !closeEnough(got.Reasons[0].Score, 0.9) {
+		t.Errorf("deduplicated score = %v, want 0.9", got.Reasons[0].Score)
+	}
+
+	var rules DetectionRules
+	for _, label := range []string{"A", "B", "C", "D", "E", "F", "G", "H", "I", "J"} {
+		rules.Explicit = append(rules.Explicit, label)
+		dets = append(dets, Detection{Label: label, Score: 0.9})
+	}
+	capped := Combine("balanced", []ModelOutput{safePhoto}, dets, rules)
+	if len(capped.Reasons) != maxReasons {
+		t.Fatalf("len(Reasons) = %d, want %d", len(capped.Reasons), maxReasons)
+	}
+}
+
+func TestAnalysisJSONIncludesReasonsOnlyWhenPresent(t *testing.T) {
+	photo := classifierOutput("photo", RolePhoto, map[string]float32{"high": 0.9, "neutral": 0.05})
+	data, err := json.Marshal(Combine("balanced", []ModelOutput{photo}, nil, combineRules))
+	if err != nil {
+		t.Fatalf("json.Marshal(Analysis) error = %v", err)
+	}
+	if !strings.Contains(string(data), `"reasons":[`) {
+		t.Errorf("explicit Analysis JSON = %s, want reasons", data)
+	}
+
+	safe, err := json.Marshal(Combine("balanced", []ModelOutput{
+		classifierOutput("photo", RolePhoto, map[string]float32{"neutral": 0.99}),
+	}, nil, combineRules))
+	if err != nil {
+		t.Fatalf("json.Marshal(safe Analysis) error = %v", err)
+	}
+	if strings.Contains(string(safe), `"reasons"`) {
+		t.Errorf("safe Analysis JSON = %s, want no reasons", safe)
+	}
+}
