@@ -13,16 +13,36 @@ import (
 	"nsfw_sherlock/engine"
 	grpcserver "nsfw_sherlock/grpcServer"
 	"nsfw_sherlock/logging"
+	"nsfw_sherlock/scanner"
 	"nsfw_sherlock/textcheck"
 	"nsfw_sherlock/web"
 )
 
 var version = "dev"
 
+const usage = `NSFW Sherlock
+
+Usage:
+  nsfw-sherlock                    Start the HTTP or gRPC service
+  nsfw-sherlock scan <path...>     Analyze images and write a report
+  nsfw-sherlock --version          Print the version
+
+The service is configured with environment variables. See Readme.md.
+Run "nsfw-sherlock scan -h" for the scan flags.`
+
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "--version" {
-		fmt.Fprintln(os.Stdout, version)
-		return
+	if len(os.Args) > 1 && os.Args[1] == "scan" {
+		os.Exit(scanner.Main(os.Args[2:], version))
+	}
+	if len(os.Args) == 2 {
+		switch os.Args[1] {
+		case "--version", "version":
+			fmt.Fprintln(os.Stdout, version)
+			return
+		case "--help", "-h", "help":
+			fmt.Fprintln(os.Stdout, usage)
+			return
+		}
 	}
 	os.Exit(run())
 }
