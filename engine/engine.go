@@ -65,8 +65,8 @@ func NewEngine(m *Manifest, opts Options) (*Engine, error) {
 	)
 	closeCreated := func() error {
 		var errs []error
-		for _, close := range closers {
-			if err := close(); err != nil {
+		for _, closer := range closers {
+			if err := closer(); err != nil {
 				errs = append(errs, err)
 			}
 		}
@@ -321,8 +321,8 @@ func (e *Engine) runError(parent, gctx context.Context, entry modelEntry, err er
 // Close closes every model pool, aggregating any close errors.
 func (e *Engine) Close() error {
 	errs := make([]error, 0, len(e.closers))
-	for _, close := range e.closers {
-		if err := close(); err != nil {
+	for _, closer := range e.closers {
+		if err := closer(); err != nil {
 			errs = append(errs, err)
 		}
 	}
