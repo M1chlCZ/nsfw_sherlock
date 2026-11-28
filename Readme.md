@@ -13,10 +13,12 @@ NSFW Sherlock is a free, open-source API that checks images for NSFW content on 
 It has no subscription or per-image API fees. You cover your own hardware and hosting costs.
 
 - **Self-hosted:** Image analysis runs on your server, without an external moderation API.
-- **Easy to connect:** Use HTTP or gRPC from your application.
+- **Easy to connect:** Use HTTP or gRPC from your application, or send an image URL.
 - **Image checks:** Classify photos and anime, and detect explicit regions.
+- **Explainable:** See which score crossed which threshold, and get an annotated image with the detecting regions.
+- **Scan a folder:** Analyze a directory offline and write an HTML review report or JSONL.
 - **Optional OCR:** Use Tesseract to detect words in images.
-- **Docker:** Start with one command on Linux amd64 or arm64.
+- **Docker and Helm:** Start with one command, or deploy to Kubernetes.
 
 One Go binary runs the models with ONNX Runtime.
 The code uses AGPL-3.0. [Model licenses](#models-and-licenses) apply separately.
@@ -54,6 +56,26 @@ scripts/fetch-models.sh
 ./nsfw-sherlock
 ```
 
+The same binary has an offline `scan` command; see [Scan a folder](#scan-a-folder).
+
+## Deploy on Kubernetes
+
+The [Helm chart](deploy/helm/nsfw-sherlock) deploys the CPU image with
+probes, a rolling update, resource requests, an optional ingress, autoscaling,
+a PodDisruptionBudget and a Secret for API keys:
+
+```sh
+helm install nsfw-sherlock deploy/helm/nsfw-sherlock \
+  --set 'auth.apiKeys[0]=replace-me' \
+  --set ingress.enabled=true \
+  --set ingress.hosts[0].host=moderation.example.com
+```
+
+Set `config.ORT_PROVIDER=cuda`, add `nvidia.com/gpu` to
+`resources.limits`, and select a GPU node with `nodeSelector` for the CUDA
+image. The chart defaults to two replicas and no API keys; set a key before
+exposing the service.
+
 ## API
 
 All image endpoints accept this JSON request:
@@ -62,21 +84,30 @@ All image endpoints accept this JSON request:
 {"base64":"<base64-encoded image>","filename":"image.jpg"}
 ```
 
+Send `"url":"https://example.com/image.jpg"` instead of `base64` to let the
+service fetch the image. Send exactly one of the two fields. A URL fetch is
+limited to `MAX_IMAGE_BYTES`, follows at most three redirects, and rejects
+private, loopback and link-local addresses unless `URL_ALLOW_PRIVATE=true`.
+The URL guard also checks the resolved address when it dials, so a redirect or
+a rebinding answer cannot reach an internal service.
+
 Set `sensitivity` between 0.1 and 10 to change the decision thresholds. Higher values flag more images. The default is 1. The gRPC requests have the same field.
 
-With `API_KEYS`, every image endpoint requires the key in the `X-API-Key` header. `/ping` and `/metrics` stay open.
+With `API_KEYS`, every image endpoint requires the key in the `X-API-Key` header. `/ping`, `/ready`, `/metrics` and `/openapi.json` stay open.
 
 | HTTP endpoint | Response |
 | --- | --- |
 | `GET /ping` | Service status |
+| `GET /ready` | Readiness probe; reports whether video scanning is available |
 | `GET /metrics` | Prometheus metrics |
+| `GET /openapi.json` | OpenAPI 3.1 description of this API |
 | `POST /pic/check` | `nsfwPic` and `nsfwText` flags |
 | `POST /pic/labels` | Probabilities for `drawings`, `hentai`, `neutral`, `porn`, and `sexy` |
-| `POST /pic/analyze` | Full analysis, model scores, region detections, and elapsed time |
+| `POST /pic/analyze` | Full analysis, model scores, region detections, reasons, and elapsed time |
+| `POST /pic/annotate` | PNG or JPEG with detection boxes, labels and a verdict badge |
 | `POST /pic/batch` | One `/pic/check` result per image, up to `BATCH_MAX_IMAGES` |
 | `POST /pic/upload` | Raw image bytes as the request body; the same body as `/pic/check` |
 | `POST /video/check` | Multipart video upload; one analysis per sampled frame and a summary |
-| `GET /ready` | Readiness probe; reports whether video scanning is available |
 | `POST /jobs` | Start a background batch or video analysis |
 | `GET /jobs` | Kept background jobs, newest first, with state counts |
 | `GET /jobs/{id}` | Job state and result |
@@ -104,6 +135,60 @@ curl -fsS -F "file=@first.jpg" -F "file=@second.jpg" -F "sensitivity=1.5" \
 ```
 
 When `CACHE_ENTRIES` is greater than 0, the service stores responses for identical image bytes and returns them again without running the models.
+
+### Verdict reasons
+
+When the verdict is `suggestive` or `explicit`, `/pic/analyze` adds a
+`reasons` array. Each entry names the rule, the score, the effective
+threshold after the sensitivity scale, and the verdict it supports:
+
+```json
+{
+  "verdict": "explicit",
+  "nsfw": 0.91,
+  "reasons": [
+    {"rule":"label","label":"porn","score":0.91,"threshold":0.5,"verdict":"explicit"},
+    {"rule":"detection","label":"FEMALE_BREAST_EXPOSED","score":0.88,"threshold":0.3,"verdict":"explicit"}
+  ]
+}
+```
+
+Only rules that support the final verdict are listed, at most eight, highest
+score first. A safe image keeps its previous response shape.
+
+### Annotated evidence
+
+`/pic/annotate` returns the image with a verdict badge, one box per detection,
+and the class and score on each box. The response headers repeat the verdict,
+score and box count. Nothing is stored.
+
+```sh
+curl -fsS -X POST http://localhost:4000/pic/annotate \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://example.com/upload.jpg","maxWidth":1280,"format":"png"}' \
+  -o evidence.png
+```
+
+`maxWidth` is between 320 and 4096 (default 1280). `format` is `png` (default)
+or `jpeg`. Use the response as the moderation preview in a review tool, or
+open it next to the original when a user appeals a decision.
+
+### Image URLs
+
+Most endpoints accept a public image URL in place of `base64`:
+
+```sh
+curl -fsS -X POST http://localhost:4000/pic/check \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://example.com/upload.jpg"}'
+```
+
+The guard rejects credentials in the URL, non-HTTP schemes and private
+networks, including a redirect to one. Set `URL_ALLOW_PRIVATE=true` only when
+your images live on a trusted internal host.
+
+The batch endpoint accepts a mix of `base64` and `url` entries. The gRPC
+service keeps its base64 request and is unchanged in this release.
 
 ### Video scanning
 
@@ -201,6 +286,57 @@ The gRPC service exposes `Detect`, `DetectLabels`, and `Analyze`.
 It also serves the standard gRPC health service and server reflection.
 The [service definition](proto/nsfw.proto) contains the request and response types.
 
+## Scan a folder
+
+The same binary can scan images and directories without starting the server.
+It writes a self-contained HTML report with a verdict summary, a table of every
+file, and annotated previews of the images that need review:
+
+```sh
+./nsfw-sherlock scan ~/Pictures/import \
+  --out nsfw-report.html \
+  --jsonl nsfw-report.jsonl \
+  --workers 4
+```
+
+```
+scanned 1284 files in 182034 ms: 1201 safe, 62 suggestive, 19 explicit, 2 errors
+report: nsfw-report.html
+jsonl: nsfw-report.jsonl
+```
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--out` | `nsfw-report.html` | HTML report path |
+| `--jsonl` | (none) | One JSON object per file, for pipelines |
+| `--workers` | `2` | Concurrent analyses (1..32) |
+| `--recursive` | `true` | Walk directories; use `--recursive=false` for one level |
+| `--fail-on` | `off` | Exit 1 on `explicit`, `suggestive` or `error` |
+| `--no-thumbnails` | `false` | Leave images out of the report |
+| `--max-thumbnails` | `200` | Largest number of previews embedded |
+| `--sensitivity` | `1` | Threshold scale between 0.1 and 10 |
+| `--profile` | environment | Model profile, such as `balanced`, `max`, `fast` or `compat` |
+| `--provider` | environment | `cpu`, `cuda`, `migraphx`, `tensorrt` or `openvino` |
+| `--progress` | `false` | Print every file to stderr |
+
+Explicitly named files are analyzed even with an unknown extension; directory
+walks use the usual image extensions. A file that cannot be read or analyzed
+becomes an error row and does not stop the scan.
+
+The report embeds the flagged images as JPEG previews so it is self-contained.
+It is written with owner-only permissions; keep it private, or pass
+`--no-thumbnails` when the report will be shared. The exit code is 0 for a
+completed scan, 1 when `--fail-on` matches, and 2 for a usage or setup error.
+Use `--fail-on suggestive` in a dataset pipeline to reject a batch before it
+is published:
+
+```sh
+./nsfw-sherlock scan ./dataset --no-thumbnails --jsonl results.jsonl --fail-on explicit
+```
+
+The scan command does not run OCR, does not store images, and does not call the
+network.
+
 ## GPU support
 
 ### NVIDIA · CUDA
@@ -209,7 +345,7 @@ Install an NVIDIA driver compatible with CUDA 13.0 and the NVIDIA Container Tool
 Then run the CUDA image:
 
 ```sh
-docker run --gpus all -p 4000:4000 m1chl/nsfw-sherlock:v1.4.1-cuda
+docker run --gpus all -p 4000:4000 m1chl/nsfw-sherlock:v1.5.0-cuda
 ```
 
 This image supports Linux amd64. It includes ONNX Runtime 1.31.1, CUDA 13, and cuDNN.
@@ -255,6 +391,7 @@ The v1.0.5 Linux amd64 binary passed a physical CUDA test on an RTX 5070 Ti unde
 | `OCR_ENABLED` | `true` | Text detection. Requires a build with OCR support. |
 | `API_KEYS` | (none) | Comma-separated keys for the `X-API-Key` header. Empty disables the check. |
 | `RATE_LIMIT_RPM` | `0` | Requests per minute for each key or IP. `0` disables the limit. |
+| `URL_ALLOW_PRIVATE` | `false` | Allow image URLs on private and loopback addresses |
 
 <details>
 <summary>Paths, limits, and logging</summary>
@@ -342,7 +479,7 @@ PARITY_REQUIRE=1 go test ./engine -run TestParity
 ```
 
 The OCR tests require Tesseract. The parity tests require the models and ONNX Runtime.
-CI also runs `go vet`, `govulncheck`, and a Docker smoke test.
+CI also runs `go vet`, `govulncheck`, a Docker smoke test that covers `/pic/annotate` and `scan`, and a Helm lint job.
 Release jobs require successful CI checks before they publish images.
 The [lint configuration](.golangci.yml) adapts the [Golden config](https://github.com/maratori/golangci-lint-config).
 

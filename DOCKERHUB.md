@@ -5,9 +5,9 @@
 
 An image classification API for NSFW content, with HTTP and gRPC interfaces.
 
-One Go binary uses ONNX Runtime to classify photos and anime, detect explicit regions, and combine the results. Optional Tesseract OCR detects words in images.
+One Go binary uses ONNX Runtime to classify photos and anime, detect explicit regions, explain the verdict, and annotate the evidence. Optional Tesseract OCR detects words in images. The same binary scans folders offline and writes an HTML review report.
 
-The image includes the models and OCR support, and supports Linux amd64 and arm64.
+The image includes the models and OCR support, and supports Linux amd64 and arm64. A Helm chart deploys it to Kubernetes.
 
 ## Quick start
 
@@ -34,17 +34,24 @@ All image endpoints accept this JSON request:
 {"base64":"<base64-encoded image>","filename":"image.jpg"}
 ```
 
+Send `"url":"https://example.com/image.jpg"` instead of `base64` to fetch a
+public image. Private, loopback and link-local targets are rejected unless
+`URL_ALLOW_PRIVATE=true`.
+
 Set `sensitivity` between 0.1 and 10 to change the decision thresholds. Higher values flag more images. The default is 1. The gRPC requests have the same field.
 
-With `API_KEYS`, every image endpoint requires the key in the `X-API-Key` header. `/ping` and `/metrics` stay open.
+With `API_KEYS`, every image endpoint requires the key in the `X-API-Key` header. `/ping`, `/ready`, `/metrics` and `/openapi.json` stay open.
 
 | HTTP endpoint | Response |
 | --- | --- |
 | `GET /ping` | Service status |
+| `GET /ready` | Readiness probe; reports whether video scanning is available |
 | `GET /metrics` | Prometheus metrics |
+| `GET /openapi.json` | OpenAPI 3.1 description of this API |
 | `POST /pic/check` | `nsfwPic` and `nsfwText` flags |
 | `POST /pic/labels` | Probabilities for `drawings`, `hentai`, `neutral`, `porn`, and `sexy` |
-| `POST /pic/analyze` | Full analysis, model scores, region detections, and elapsed time |
+| `POST /pic/analyze` | Full analysis, model scores, region detections, reasons, and elapsed time |
+| `POST /pic/annotate` | PNG or JPEG with detection boxes, labels and a verdict badge |
 | `POST /pic/batch` | One `/pic/check` result per image, up to `BATCH_MAX_IMAGES` |
 | `POST /pic/upload` | Raw image bytes as the request body; the same body as `/pic/check` |
 | `POST /video/check` | Multipart video upload; one analysis per sampled frame and a summary |
@@ -78,7 +85,9 @@ Example response from `/pic/analyze`:
 }
 ```
 
-The full analysis includes a `verdict` (`sfw`, `suggestive`, or `explicit`) and an `nsfw` score.
+The full analysis includes a `verdict` (`sfw`, `suggestive`, or `explicit`), an `nsfw` score and, for flagged images, a `reasons` array that names each score that crossed its threshold.
+
+`POST /pic/annotate` takes the same request plus `maxWidth` (320..4096) and `format` (`png` or `jpeg`), and returns the annotated image with `X-NSFW-Verdict` and `X-NSFW-Score` headers.
 
 The batch endpoint accepts `{"images":[<the request above>, ...]}` and returns one `/pic/check` result per image in `results`. For multipart form data, send one `file` field per image plus an optional `sensitivity` field.
 
@@ -100,12 +109,31 @@ The gRPC service exposes `Detect`, `DetectLabels`, and `Analyze`.
 It also serves the standard gRPC health service and server reflection.
 The [service definition](https://github.com/M1chlCZ/nsfw_sherlock/blob/main/proto/nsfw.proto) contains the request and response types.
 
+## Scan a folder
+
+The image can analyze a directory without starting the server:
+
+```sh
+docker run --rm -v "$PWD/pictures:/pictures" -v "$PWD/report:/report" m1chl/nsfw-sherlock \
+  scan /pictures --out /report/nsfw-report.html --jsonl /report/nsfw-report.jsonl
+```
+
+The HTML report summarizes the verdicts and embeds annotated previews of the
+flagged files. Use `--no-thumbnails` for a report that is safe to share, and
+`--fail-on explicit` to make the command exit 1 when a batch is not clean.
+
+## Kubernetes
+
+```sh
+helm install nsfw-sherlock deploy/helm/nsfw-sherlock --set 'auth.apiKeys[0]=replace-me'
+```
+
 ## GPU support
 
 ### NVIDIA · CUDA
 
 Install an NVIDIA driver compatible with CUDA 13.0 and the NVIDIA Container Toolkit.
-CUDA images are tagged with a `-cuda` suffix, for example `v1.4.1-cuda` and `latest-cuda`.
+CUDA images are tagged with a `-cuda` suffix, for example `v1.5.0-cuda` and `latest-cuda`.
 
 ```sh
 docker run --gpus all -p 4000:4000 m1chl/nsfw-sherlock:latest-cuda
@@ -146,6 +174,7 @@ If the selected provider is unavailable, the service stops at startup. Unsupport
 | `OCR_ENABLED` | `true` | Text detection. Requires a build with OCR support. |
 | `API_KEYS` | (none) | Comma-separated keys for the `X-API-Key` header. Empty disables the check. |
 | `RATE_LIMIT_RPM` | `0` | Requests per minute for each key or IP. `0` disables the limit. |
+| `URL_ALLOW_PRIVATE` | `false` | Allow image URLs on private and loopback addresses |
 | `MODELS_DIR` | `./assets/models` | Model directory |
 | `MANIFEST` | `models/manifest.json` | Model manifest |
 | `ORT_LIB` | Auto-detected | ONNX Runtime shared library path |
