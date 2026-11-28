@@ -24,6 +24,7 @@ func sampleReport() Report {
 			{
 				Path:      "/data/pictures/safe.png",
 				Verdict:   engine.VerdictSFW,
+				Score:     0.02,
 				NSFW:      0.02,
 				Labels:    engine.Labels{Neutral: 0.98},
 				ElapsedMs: 40,
@@ -31,6 +32,7 @@ func sampleReport() Report {
 			{
 				Path:    "/data/pictures/<script>alert(1)</script>.png",
 				Verdict: engine.VerdictExplicit,
+				Score:   0.91,
 				NSFW:    0.91,
 				Labels:  engine.Labels{Porn: 0.91},
 				Detections: []engine.Detection{{
@@ -76,6 +78,30 @@ func TestWriteHTMLSummarizesAndEscapes(t *testing.T) {
 	}
 	if strings.Contains(document, "<script") || strings.Contains(document, "src=\"http") {
 		t.Error("the report loads a script or an external asset")
+	}
+}
+
+func TestWriteHTMLShowsTheTriggeringScore(t *testing.T) {
+	report := Report{
+		GeneratedAt: time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC),
+		Summary:     Summary{Total: 1, Suggestive: 1},
+		Items: []Item{{
+			Path:    "suggestive.png",
+			Verdict: engine.VerdictSuggestive,
+			Score:   0.7,
+			NSFW:    0.01,
+			Reasons: []engine.Reason{{
+				Rule: engine.RuleLabel, Label: "sexy", Score: 0.7,
+				Threshold: 0.5, Verdict: engine.VerdictSuggestive,
+			}},
+		}},
+	}
+	var buffer bytes.Buffer
+	if err := WriteHTML(&buffer, report); err != nil {
+		t.Fatalf("WriteHTML: %v", err)
+	}
+	if !strings.Contains(buffer.String(), "score 0.70") {
+		t.Error("the report does not show the triggering score")
 	}
 }
 

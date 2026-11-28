@@ -50,6 +50,7 @@ type Item struct {
 	Path       string             `json:"path"`
 	Bytes      int64              `json:"bytes"`
 	Verdict    string             `json:"verdict,omitempty"`
+	Score      float32            `json:"score"`
 	NSFW       float32            `json:"nsfw"`
 	Labels     engine.Labels      `json:"labels"`
 	Detections []engine.Detection `json:"detections,omitempty"`
@@ -233,6 +234,10 @@ func analyzeFile(ctx context.Context, path string, analyzer Analyzer, opts Optio
 		return item
 	}
 	item.Verdict = analysis.Verdict
+	item.Score = analysis.NSFW
+	if len(analysis.Reasons) > 0 {
+		item.Score = analysis.Reasons[0].Score
+	}
 	item.NSFW = analysis.NSFW
 	item.Labels = analysis.Labels
 	item.Detections = analysis.Detections

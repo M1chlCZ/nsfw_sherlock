@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"nsfw_sherlock/config"
 	"nsfw_sherlock/engine"
@@ -101,6 +102,37 @@ func TestAnnotateHonoursMaxWidthAndJPEG(t *testing.T) {
 	}
 	if img.Bounds().Dx() != 320 || img.Bounds().Dy() != 160 {
 		t.Errorf("bounds = %v, want 320x160", img.Bounds())
+	}
+}
+
+func TestAnnotateReportsTheTriggeringScore(t *testing.T) {
+	analysis := engine.Analysis{
+		Verdict: engine.VerdictSuggestive,
+		NSFW:    0.01,
+		Reasons: []engine.Reason{{
+			Rule: engine.RuleLabel, Label: "sexy", Score: 0.7,
+			Threshold: 0.5, Verdict: engine.VerdictSuggestive,
+		}},
+	}
+	app := NewApp(
+		config.Config{MaxImageBytes: 1 << 20},
+		&fakeAnalyzer{analysis: analysis},
+		nil,
+		testLogger(),
+	)
+	payload := base64.StdEncoding.EncodeToString(testImage(t, 64, 64))
+	body, _ := json.Marshal(map[string]any{"base64": payload})
+	request := newJSONRequest(http.MethodPost, "/pic/annotate", string(body))
+	response, err := app.Test(request, fiber.TestConfig{Timeout: 5 * time.Second})
+	if err != nil {
+		t.Fatalf("annotate: %v", err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.StatusCode)
+	}
+	if got := response.Header.Get("X-Nsfw-Score"); got != "0.700" {
+		t.Errorf("X-NSFW-Score = %q, want 0.700", got)
 	}
 }
 

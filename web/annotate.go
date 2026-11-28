@@ -72,8 +72,12 @@ func (h *handlers) picAnnotate(c fiber.Ctx) error {
 	h.metrics.observeVerdict(analysis.Verdict)
 	c.Set(fiber.HeaderContentType, annotateContentType(format))
 	c.Set(fiber.HeaderCacheControl, "no-store")
+	score := analysis.NSFW
+	if len(analysis.Reasons) > 0 {
+		score = analysis.Reasons[0].Score
+	}
 	c.Set("X-NSFW-Verdict", analysis.Verdict)
-	c.Set("X-NSFW-Score", strconv.FormatFloat(float64(analysis.NSFW), 'f', 3, 32))
+	c.Set("X-NSFW-Score", strconv.FormatFloat(float64(score), 'f', 3, 32))
 	c.Set("X-NSFW-Detections", strconv.Itoa(len(analysis.Detections)))
 	return c.Send(encoded)
 }

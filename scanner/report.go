@@ -101,7 +101,7 @@ func newItemView(item Item) itemView {
 	view := itemView{
 		Path:    item.Path,
 		Verdict: item.Verdict,
-		Score:   fmt.Sprintf("%.2f", item.NSFW),
+		Score:   fmt.Sprintf("%.2f", item.Score),
 		Labels:  labelSummary(item.Labels),
 		Regions: len(item.Detections),
 		Elapsed: fmt.Sprintf("%d ms", item.ElapsedMs),

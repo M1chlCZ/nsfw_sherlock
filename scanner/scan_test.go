@@ -229,8 +229,8 @@ func TestScanReportsProgress(t *testing.T) {
 
 func TestWriteJSONL(t *testing.T) {
 	items := []Item{
-		{Path: "a.png", Verdict: engine.VerdictSFW, NSFW: 0.1},
-		{Path: "b.png", Verdict: engine.VerdictExplicit, NSFW: 0.9, Thumbnail: []byte("ignored")},
+		{Path: "a.png", Verdict: engine.VerdictSFW, Score: 0.1, NSFW: 0.1},
+		{Path: "b.png", Verdict: engine.VerdictExplicit, Score: 0.9, NSFW: 0.9, Thumbnail: []byte("ignored")},
 	}
 	var buffer bytes.Buffer
 	if err := WriteJSONL(&buffer, items); err != nil {
@@ -244,7 +244,8 @@ func TestWriteJSONL(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[1]), &decoded); err != nil {
 		t.Fatalf("decode line: %v", err)
 	}
-	if decoded.Path != "b.png" || decoded.Verdict != engine.VerdictExplicit || decoded.Thumbnail != nil {
+	if decoded.Path != "b.png" || decoded.Verdict != engine.VerdictExplicit ||
+		decoded.Score != 0.9 || decoded.Thumbnail != nil {
 		t.Errorf("decoded = %+v", decoded)
 	}
 }
