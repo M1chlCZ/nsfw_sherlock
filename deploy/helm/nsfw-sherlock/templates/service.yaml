@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "nsfw-sherlock.fullname" . }}
+  labels:
+    {{- include "nsfw-sherlock.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "nsfw-sherlock.selectorLabels" . | nindent 4 }}

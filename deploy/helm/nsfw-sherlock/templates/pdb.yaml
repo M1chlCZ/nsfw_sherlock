@@ -1,0 +1,13 @@
+{{- if .Values.podDisruptionBudget.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "nsfw-sherlock.fullname" . }}
+  labels:
+    {{- include "nsfw-sherlock.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "nsfw-sherlock.selectorLabels" . | nindent 6 }}
+{{- end }}

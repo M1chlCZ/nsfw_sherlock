@@ -1,0 +1,111 @@
+replicaCount: 2
+
+image:
+  repository: m1chl/nsfw-sherlock
+  # An empty tag uses the chart appVersion with a v prefix, for example v1.5.0.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: false
+  capabilities:
+    drop:
+      - ALL
+
+service:
+  type: ClusterIP
+  port: 4000
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: nsfw.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 512Mi
+  limits:
+    cpu: "2"
+    memory: 2Gi
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
+
+config:
+  APP_ENV: web
+  NSFW_PROFILE: balanced
+  ORT_PROVIDER: cpu
+  OCR_ENABLED: "true"
+  LOG_FORMAT: json
+  LOG_LEVEL: info
+  RATE_LIMIT_RPM: "0"
+  CACHE_ENTRIES: "0"
+  BATCH_MAX_IMAGES: "4"
+  JOB_WORKERS: "2"
+  JOB_MAX_ENTRIES: "64"
+  JOB_TTL_SECONDS: "600"
+  MAX_IMAGE_BYTES: "20971520"
+  MAX_IMAGE_PIXELS: "50000000"
+  SESSION_POOL_SIZE: "2"
+  URL_ALLOW_PRIVATE: "false"
+  WEBHOOK_RETRIES: "3"
+  WEBHOOK_TIMEOUT_SECONDS: "10"
+  WEBHOOK_ALLOW_PRIVATE: "false"
+
+# API keys are rendered into a Secret. Set existingSecret to use a Secret you
+# manage, with the key "api-keys" holding a comma-separated list.
+auth:
+  apiKeys: []
+  existingSecret: ""
+
+# The webhook signing secret is rendered into the same Secret. Set
+# webhook.existingSecret to use a Secret with the key "webhook-secret".
+webhook:
+  secret: ""
+  existingSecret: ""
+
+# For a GPU node, set config.ORT_PROVIDER=cuda and add the device to the
+# limits yourself:
+#
+# resources:
+#   limits:
+#     nvidia.com/gpu: 1
+#
+# Add nodeSelector or tolerations for an NVIDIA device plugin node.
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

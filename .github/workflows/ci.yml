@@ -47,6 +47,26 @@ jobs:
       - name: Lint OCR
         run: golangci-lint run --build-tags ocr
 
+  chart:
+    name: Helm chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+
+      - name: Lint chart
+        run: helm lint deploy/helm/nsfw-sherlock
+
+      - name: Render chart
+        run: |
+          helm template nsfw-sherlock deploy/helm/nsfw-sherlock >/dev/null
+          helm template nsfw-sherlock deploy/helm/nsfw-sherlock \
+            --set 'auth.apiKeys[0]=test' \
+            --set ingress.enabled=true \
+            --set autoscaling.enabled=true \
+            --set podDisruptionBudget.enabled=true >/dev/null
+
   build:
     name: Docker build and smoke test
     runs-on: ubuntu-latest
@@ -91,6 +111,21 @@ jobs:
           echo "$response"
           echo "$response" | grep -q '"status":"ok"'
           echo "smoke test passed"
+
+      - name: Smoke test /pic/annotate
+        run: |
+          payload=$(python3 -c 'import base64,json; print(json.dumps({"base64": base64.b64encode(open("testdata/pic.jpg","rb").read()).decode(), "maxWidth": 640}))')
+          status=$(curl -sS -o /tmp/annotated.png -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "$payload" http://localhost:4000/pic/annotate)
+          test "$status" = "200"
+          file /tmp/annotated.png | grep -q 'PNG image data'
+
+      - name: Smoke test scan
+        run: |
+          docker cp testdata/pic.jpg nsfw-sherlock:/tmp/pic.jpg
+          docker exec nsfw-sherlock /app/nsfw-sherlock scan /tmp/pic.jpg \
+            --out /tmp/report.html --jsonl /tmp/report.jsonl --no-thumbnails
+          docker exec nsfw-sherlock grep -q 'Scan report' /tmp/report.html
+          docker exec nsfw-sherlock grep -q '"path":"/tmp/pic.jpg"' /tmp/report.jsonl
 
       - name: Stop container
         if: always()

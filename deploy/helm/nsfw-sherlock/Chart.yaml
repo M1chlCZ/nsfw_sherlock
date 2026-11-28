@@ -1,0 +1,21 @@
+apiVersion: v2
+name: nsfw-sherlock
+description: Self-hosted NSFW image moderation API with HTTP, gRPC, OCR and explainable evidence.
+type: application
+version: 0.1.0
+appVersion: "1.5.0"
+home: https://github.com/M1chlCZ/nsfw_sherlock
+icon: https://raw.githubusercontent.com/M1chlCZ/nsfw_sherlock/main/docs/brand/logo.svg
+sources:
+  - https://github.com/M1chlCZ/nsfw_sherlock
+keywords:
+  - moderation
+  - nsfw
+  - onnx
+  - self-hosted
+  - trust-and-safety
+maintainers:
+  - name: M1chlCZ
+    url: https://github.com/M1chlCZ
+annotations:
+  category: Security

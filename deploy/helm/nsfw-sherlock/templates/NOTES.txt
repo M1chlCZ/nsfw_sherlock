@@ -1,0 +1,28 @@
+{{- if .Values.ingress.enabled }}
+NSFW Sherlock is available through the ingress:
+
+{{- range $host := .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ $host.host }}{{ (first $host.paths).path }}
+{{- end }}
+{{- else if contains "NodePort" .Values.service.type }}
+Get the node port:
+  export NODE_PORT=$(kubectl get --namespace {{ .Release.Namespace }} -o jsonpath="{.spec.ports[0].nodePort}" services {{ include "nsfw-sherlock.fullname" . }})
+  export NODE_IP=$(kubectl get nodes --namespace {{ .Release.Namespace }} -o jsonpath="{.items[0].status.addresses[0].address}")
+  curl http://$NODE_IP:$NODE_PORT/ping
+{{- else if contains "LoadBalancer" .Values.service.type }}
+Get the load balancer address:
+  export SERVICE_IP=$(kubectl get svc --namespace {{ .Release.Namespace }} {{ include "nsfw-sherlock.fullname" . }} -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+  curl http://$SERVICE_IP:{{ .Values.service.port }}/ping
+{{- else }}
+Forward the service to localhost:
+  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "nsfw-sherlock.fullname" . }} 4000:{{ .Values.service.port }}
+  curl http://localhost:4000/ping
+{{- end }}
+
+{{- if not (or .Values.auth.apiKeys .Values.auth.existingSecret) }}
+
+WARNING: no API keys are configured. Anyone who can reach the service can
+submit images. Set auth.apiKeys or auth.existingSecret before exposing it.
+{{- end }}
+
+The OpenAPI description is served at /openapi.json.
