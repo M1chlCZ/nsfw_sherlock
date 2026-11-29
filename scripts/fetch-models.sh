@@ -8,7 +8,7 @@ FORCE=0
 ORT_ONLY=0
 ORT_VERSION="1.31.1"
 ORT_SHA256=""
-PROFILE="${PROFILE:-}"
+PROFILE="${MODEL_PROFILE:-}"
 LIB_DIR="lib"
 
 PARTIAL=""
@@ -39,7 +39,7 @@ Options:
 
 Environment:
   MODELS_DIR         default value for --dir
-  PROFILE            default value for --profile
+  MODEL_PROFILE      default value for --profile
   ORT_LIB            path to an ONNX Runtime shared library. When set, the
                      engine loads that library instead of lib/libonnxruntime.*;
                      this script never writes ORT_LIB. Use --ort-only to
