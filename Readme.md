@@ -14,11 +14,13 @@ It has no subscription or per-image API fees. You cover your own hardware and ho
 
 - **Self-hosted:** Image analysis runs on your server, without an external moderation API.
 - **Easy to connect:** Use HTTP or gRPC from your application, or send an image URL.
-- **Image checks:** Classify photos and anime, and detect explicit regions.
+- **Image checks:** Classify photos and anime, and detect explicit regions. Animated GIFs and videos are sampled across their frames.
+- **Policies:** Pick `strict`, `balanced` or `lenient`, or write per-label thresholds for your product.
 - **Explainable:** See which score crossed which threshold, and get an annotated image with the detecting regions.
-- **Scan a folder:** Analyze a directory offline and write an HTML review report or JSONL.
+- **Scan a folder:** Analyze a directory offline and write an HTML review report or JSONL, with policy comparison and labeled evaluation.
+- **Python SDK:** `pip install nsfw-sherlock` for a typed client.
 - **Optional OCR:** Use Tesseract to detect words in images.
-- **Docker and Helm:** Start with one command, or deploy to Kubernetes.
+- **Docker and Helm:** Full, slim and commercial-safe images, plus a Kubernetes chart.
 
 One Go binary runs the models with ONNX Runtime.
 The code uses AGPL-3.0. [Model licenses](#models-and-licenses) apply separately.
@@ -39,6 +41,11 @@ curl http://localhost:4000/ping
 
 The image includes the models and OCR support. It supports Linux amd64 and arm64.
 Docker Hub and [GHCR](https://github.com/M1chlCZ/nsfw_sherlock/pkgs/container/nsfw_sherlock) publish the same images.
+
+The full image contains every model. `latest-slim` contains only the
+`balanced` models (about 440 MB less model data), and `latest-commercial`
+contains only the MIT-licensed photo and anime models, with no region
+detector. See [Model profiles](#model-profiles) for the licensing details.
 
 For gRPC, set `APP_ENV=grpc`. The default interface is HTTP.
 
@@ -68,8 +75,12 @@ a PodDisruptionBudget and a Secret for API keys:
 helm install nsfw-sherlock deploy/helm/nsfw-sherlock \
   --set 'auth.apiKeys[0]=replace-me' \
   --set ingress.enabled=true \
-  --set ingress.hosts[0].host=moderation.example.com
+  --set ingress.hosts[0].host=moderation.example.com \
+  --set-json 'policies={"fashion":{"porn_explicit":0.75,"sexy_suggestive":0.9}}'
 ```
+
+The chart renders the `policies` map into a ConfigMap and sets `POLICIES_FILE`.
+Use `--set-json` for numeric policy values.
 
 Set `config.ORT_PROVIDER=cuda`, add `nvidia.com/gpu` to
 `resources.limits`, and select a GPU node with `nodeSelector` for the CUDA
@@ -81,8 +92,11 @@ exposing the service.
 All image endpoints accept this JSON request:
 
 ```json
-{"base64":"<base64-encoded image>","filename":"image.jpg"}
+{"base64":"<base64-encoded image>","filename":"image.jpg","policy":"balanced"}
 ```
+
+`policy` is optional and names a decision policy. `sensitivity` still scales
+the chosen policy's thresholds.
 
 Send `"url":"https://example.com/image.jpg"` instead of `base64` to let the
 service fetch the image. Send exactly one of the two fields. A URL fetch is
@@ -156,11 +170,48 @@ threshold after the sensitivity scale, and the verdict it supports:
 Only rules that support the final verdict are listed, at most eight, highest
 score first. A safe image keeps its previous response shape.
 
+### Policies
+
+Three policies ship with the service: `strict`, `balanced` and `lenient`.
+`balanced` keeps the original thresholds. `NSFW_POLICY` sets the default, and
+an HTTP request can override it with `"policy"`.
+
+A JSON file adds or replaces policies:
+
+```json
+{
+  "version": 1,
+  "policies": {
+    "fashion": {
+      "porn_explicit": 0.75,
+      "hentai_explicit": 0.8,
+      "sexy_suggestive": 0.9,
+      "anime_r15_suggestive": 0.9,
+      "detection_explicit": 0.5,
+      "detection_suggestive": 0.8,
+      "ignored_classes": ["BELLY_EXPOSED"]
+    }
+  }
+}
+```
+
+```sh
+POLICIES_FILE=/etc/nsfw-sherlock/policies.json NSFW_POLICY=fashion ./nsfw-sherlock
+```
+
+Every field is optional and inherits `balanced`. `explicit_classes` and
+`suggestive_classes` replace the detector classes used for the verdict;
+`ignored_classes` removes classes from both. The policy name is echoed in
+`/pic/analyze`, the reasons use its thresholds, and the scan report records it.
+The Helm chart renders a `policies` map into a ConfigMap; use `--set-json` for
+numeric overrides.
+
 ### Annotated evidence
 
 `/pic/annotate` returns the image with a verdict badge, one box per detection,
 and the class and score on each box. The response headers repeat the verdict,
-score and box count. Nothing is stored.
+score, policy and box count. For an animated GIF it annotates the frame that
+produced the verdict. Nothing is stored.
 
 ```sh
 curl -fsS -X POST http://localhost:4000/pic/annotate \
@@ -193,19 +244,22 @@ service keeps its base64 request and is unchanged in this release.
 ### Video scanning
 
 `POST /video/check` accepts a multipart form with the video in the `file`
-field. The service samples frames with ffmpeg (`VIDEO_SAMPLE_FPS`, default 1
-frame per second, at most `VIDEO_MAX_FRAMES`, default 24), analyzes each frame,
-and returns the worst verdict:
+field. The service probes the duration with ffprobe and samples at most
+`VIDEO_SAMPLE_FPS` frames per second, capped at `VIDEO_MAX_FRAMES` (default
+24). For a long video the effective rate is lowered so the frames cover the
+whole duration, not just the beginning. Analysis stops after an explicit frame
+and reports `earlyExit` in the summary. The response returns the worst verdict:
 
 ```sh
 curl -fsS -F "file=@clip.mp4" http://localhost:4000/video/check
 ```
 
-The response holds `summary` (verdict, maximum NSFW score, frame counts and
-elapsed time) and `frames`, with one analysis per sampled frame. Install
-ffmpeg on the host, or use the Docker image, which includes it. Without ffmpeg
-the endpoint answers 503. Uploads are limited to `VIDEO_MAX_BYTES` and the
-whole scan stops after 120 seconds.
+The response holds `summary` (verdict, maximum NSFW score, frame counts,
+`earlyExit` and elapsed time) and `frames`, with one analysis per analyzed
+frame. Install ffmpeg and ffprobe on the host, or use the Docker image, which
+includes both. Without ffmpeg the endpoint answers 503; without ffprobe the
+sampler falls back to the start of the video. Uploads are limited to
+`VIDEO_MAX_BYTES` and the whole scan stops after 120 seconds.
 
 Every response carries an `X-Request-ID` header. JSON logs repeat it as `requestId`.
 With `RATE_LIMIT_RPM` set, limited responses also carry `X-RateLimit-Limit`,
@@ -315,7 +369,10 @@ jsonl: nsfw-report.jsonl
 | `--no-thumbnails` | `false` | Leave images out of the report |
 | `--max-thumbnails` | `200` | Largest number of previews embedded |
 | `--sensitivity` | `1` | Threshold scale between 0.1 and 10 |
-| `--profile` | environment | Model profile, such as `balanced`, `max`, `fast` or `compat` |
+| `--policy` | environment | Decision policy: `strict`, `balanced`, `lenient` or a configured policy |
+| `--compare-policies` | (none) | Comma-separated policies for a comparison report |
+| `--labels` | (none) | CSV of `path,label` for a comparison evaluation |
+| `--profile` | environment | Model profile, such as `balanced`, `max`, `fast`, `compat` or `commercial` |
 | `--provider` | environment | `cpu`, `cuda`, `migraphx`, `tensorrt` or `openvino` |
 | `--progress` | `false` | Print every file to stderr |
 
@@ -345,7 +402,7 @@ Install an NVIDIA driver compatible with CUDA 13.0 and the NVIDIA Container Tool
 Then run the CUDA image:
 
 ```sh
-docker run --gpus all -p 4000:4000 m1chl/nsfw-sherlock:v1.5.1-cuda
+docker run --gpus all -p 4000:4000 m1chl/nsfw-sherlock:v1.6.0-cuda
 ```
 
 This image supports Linux amd64. It includes ONNX Runtime 1.31.1, CUDA 13, and cuDNN.
@@ -386,6 +443,8 @@ The v1.0.5 Linux amd64 binary passed a physical CUDA test on an RTX 5070 Ti unde
 | `APP_ENV` | `web` | HTTP (`web`) or gRPC (`grpc`). `http` is a deprecated alias. |
 | `PORT` | `4000` | Service port |
 | `NSFW_PROFILE` | `balanced` | Model profile |
+| `NSFW_POLICY` | `balanced` | Default decision policy |
+| `POLICIES_FILE` | (none) | JSON file with additional policies |
 | `ORT_PROVIDER` | `cpu` | `cpu`, `cuda`, `migraphx`, `tensorrt`, or `openvino`. `rocm` aliases `migraphx`. |
 | `ORT_DEVICE_ID` | `0` | GPU index |
 | `OCR_ENABLED` | `true` | Text detection. Requires a build with OCR support. |
@@ -415,7 +474,8 @@ The v1.0.5 Linux amd64 binary passed a physical CUDA test on an RTX 5070 Ti unde
 | `WEBHOOK_RETRIES` | `3` | Retries after a failed callback attempt (0..10) |
 | `WEBHOOK_ALLOW_PRIVATE` | `false` | Allow callback URLs on private and loopback addresses |
 | `FFMPEG_PATH` | `ffmpeg` | ffmpeg binary used by `/video/check` |
-| `VIDEO_SAMPLE_FPS` | `1` | Frames sampled per second (0.1..30) |
+| `FFPROBE_PATH` | `ffprobe` | ffprobe binary used to sample the whole video |
+| `VIDEO_SAMPLE_FPS` | `1` | Maximum frames sampled per second (0.1..30) |
 | `VIDEO_MAX_FRAMES` | `24` | Frame cap per video (1..240) |
 | `VIDEO_MAX_BYTES` | `67108864` (64 MiB) | Maximum video upload |
 | `NSFW_ALLOW_DEGRADED` | `false` | Allow startup after a required model fails to load. |
@@ -434,10 +494,39 @@ Docker images supply the model and runtime paths. They use JSON logs.
 | `max` | Freepik EVA02 | CaFormer | NudeNet 640px |
 | `fast` | Freepik EVA02 | MobileNetV3 | NudeNet 320px |
 | `compat` | ViT5 with five legacy labels | None | None |
+| `commercial` | Freepik EVA02 | CaFormer | None |
+
+`commercial` uses only the MIT-licensed photo and anime models, so it returns
+no region detections. The code is still AGPL-3.0; model licenses are listed
+below and dual licensing is a separate decision. The `compat` profile uses the
+non-commercial ViT5 model.
+
+## Python SDK
+
+The MIT-licensed client wraps the HTTP API with typed responses, retries and
+policy support:
+
+```sh
+pip install nsfw-sherlock
+```
+
+```python
+from pathlib import Path
+from nsfw_sherlock import Client
+
+with Client("http://localhost:4000", api_key="optional-key") as client:
+    analysis = client.analyze(Path("photo.jpg"), policy="strict")
+    print(analysis.verdict, analysis.policy, analysis.reasons)
+    Path("evidence.png").write_bytes(client.annotate(Path("photo.jpg")))
+```
+
+The SDK lives in [sdk/python](sdk/python) and versions independently of the
+server.
 
 ## Build from source
 
-Requirements: Go 1.27, a C compiler, Python 3, and curl.
+Requirements: Go 1.27, a C compiler, Python 3, and curl. Video scanning needs
+ffmpeg and ffprobe at runtime.
 The runtime download supports Linux amd64, Linux arm64, and macOS arm64.
 
 Download the source, runtime, and models.
@@ -479,7 +568,7 @@ PARITY_REQUIRE=1 go test ./engine -run TestParity
 ```
 
 The OCR tests require Tesseract. The parity tests require the models and ONNX Runtime.
-CI also runs `go vet`, `govulncheck`, a Docker smoke test that covers `/pic/annotate` and `scan`, and a Helm lint job.
+CI also runs `go vet`, `govulncheck`, a Docker smoke test that covers `/pic/annotate`, policy requests and `scan`, a Helm lint job and the Python SDK tests.
 Release jobs require successful CI checks before they publish images.
 The [lint configuration](.golangci.yml) adapts the [Golden config](https://github.com/maratori/golangci-lint-config).
 

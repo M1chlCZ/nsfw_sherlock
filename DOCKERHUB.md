@@ -5,9 +5,9 @@
 
 An image classification API for NSFW content, with HTTP and gRPC interfaces.
 
-One Go binary uses ONNX Runtime to classify photos and anime, detect explicit regions, explain the verdict, and annotate the evidence. Optional Tesseract OCR detects words in images. The same binary scans folders offline and writes an HTML review report.
+One Go binary uses ONNX Runtime to classify photos and anime, detect explicit regions, explain the verdict, annotate the evidence, and apply per-product policies. Optional Tesseract OCR detects words in images. The same binary scans folders offline and writes an HTML review report.
 
-The image includes the models and OCR support, and supports Linux amd64 and arm64. A Helm chart deploys it to Kubernetes.
+The full image includes every model and OCR support. `latest-slim` keeps only the balanced models; `latest-commercial` keeps only the MIT-licensed photo and anime models and no region detector. Images support Linux amd64 and arm64. A Helm chart deploys the service to Kubernetes.
 
 ## Quick start
 
@@ -37,6 +37,9 @@ All image endpoints accept this JSON request:
 Send `"url":"https://example.com/image.jpg"` instead of `base64` to fetch a
 public image. Private, loopback and link-local targets are rejected unless
 `URL_ALLOW_PRIVATE=true`.
+
+Add `"policy":"strict"` (or `balanced`, `lenient`, or a configured policy) to
+choose the decision thresholds. `sensitivity` still scales them.
 
 Set `sensitivity` between 0.1 and 10 to change the decision thresholds. Higher values flag more images. The default is 1. The gRPC requests have the same field.
 
@@ -87,7 +90,7 @@ Example response from `/pic/analyze`:
 
 The full analysis includes a `verdict` (`sfw`, `suggestive`, or `explicit`), an `nsfw` score and, for flagged images, a `reasons` array that names each score that crossed its threshold.
 
-`POST /pic/annotate` takes the same request plus `maxWidth` (320..4096) and `format` (`png` or `jpeg`), and returns the annotated image with `X-NSFW-Verdict` and `X-NSFW-Score` headers.
+`POST /pic/annotate` takes the same request plus `maxWidth` (320..4096) and `format` (`png` or `jpeg`), and returns the annotated image with `X-NSFW-Verdict`, `X-NSFW-Score` and `X-NSFW-Policy` headers. Animated GIFs are sampled across their frames; video scanning covers the whole duration and stops early after an explicit frame.
 
 The batch endpoint accepts `{"images":[<the request above>, ...]}` and returns one `/pic/check` result per image in `results`. For multipart form data, send one `file` field per image plus an optional `sensitivity` field.
 
@@ -108,6 +111,21 @@ Errors use this shape:
 The gRPC service exposes `Detect`, `DetectLabels`, and `Analyze`.
 It also serves the standard gRPC health service and server reflection.
 The [service definition](https://github.com/M1chlCZ/nsfw_sherlock/blob/main/proto/nsfw.proto) contains the request and response types.
+
+## Python SDK
+
+The MIT-licensed Python client is independent of the server:
+
+```sh
+pip install nsfw-sherlock
+```
+
+```python
+from nsfw_sherlock import Client
+
+with Client("http://localhost:4000") as client:
+    print(client.analyze("https://example.com/upload.jpg", policy="strict").verdict)
+```
 
 ## Scan a folder
 
@@ -133,7 +151,7 @@ helm install nsfw-sherlock deploy/helm/nsfw-sherlock --set 'auth.apiKeys[0]=repl
 ### NVIDIA · CUDA
 
 Install an NVIDIA driver compatible with CUDA 13.0 and the NVIDIA Container Toolkit.
-CUDA images are tagged with a `-cuda` suffix, for example `v1.5.1-cuda` and `latest-cuda`.
+CUDA images are tagged with a `-cuda` suffix, for example `v1.6.0-cuda` and `latest-cuda`.
 
 ```sh
 docker run --gpus all -p 4000:4000 m1chl/nsfw-sherlock:latest-cuda
@@ -169,6 +187,8 @@ If the selected provider is unavailable, the service stops at startup. Unsupport
 | `APP_ENV` | `web` | HTTP (`web`) or gRPC (`grpc`). `http` is a deprecated alias. |
 | `PORT` | `4000` | Service port |
 | `NSFW_PROFILE` | `balanced` | Model profile |
+| `NSFW_POLICY` | `balanced` | Default decision policy |
+| `POLICIES_FILE` | (none) | JSON file with additional policies |
 | `ORT_PROVIDER` | `cpu` | `cpu`, `cuda`, `migraphx`, `tensorrt`, or `openvino`. `rocm` aliases `migraphx`. |
 | `ORT_DEVICE_ID` | `0` | GPU index |
 | `OCR_ENABLED` | `true` | Text detection. Requires a build with OCR support. |
@@ -192,6 +212,7 @@ If the selected provider is unavailable, the service stops at startup. Unsupport
 | `WEBHOOK_RETRIES` | `3` | Retries after a failed callback attempt (0..10) |
 | `WEBHOOK_ALLOW_PRIVATE` | `false` | Allow callbacks on private and loopback addresses |
 | `FFMPEG_PATH` | `ffmpeg` | ffmpeg binary used by `/video/check` |
+| `FFPROBE_PATH` | `ffprobe` | ffprobe binary used for full-duration sampling |
 | `VIDEO_SAMPLE_FPS` | `1` | Frames sampled per second (0.1..30) |
 | `VIDEO_MAX_FRAMES` | `24` | Frame cap per video (1..240) |
 | `VIDEO_MAX_BYTES` | `67108864` (64 MiB) | Maximum video upload |
@@ -209,6 +230,7 @@ Docker images supply the model and runtime paths and use JSON logs.
 | `max` | Freepik EVA02 | CaFormer | NudeNet 640px |
 | `fast` | Freepik EVA02 | MobileNetV3 | NudeNet 320px |
 | `compat` | ViT5 with five legacy labels | None | None |
+| `commercial` | Freepik EVA02 | CaFormer | None |
 
 ## Models and licenses
 
