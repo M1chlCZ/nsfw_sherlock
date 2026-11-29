@@ -25,6 +25,7 @@ type reportView struct {
 	Roots        string
 	Generated    string
 	Profile      string
+	Policy       string
 	Duration     string
 	Version      string
 	Summary      Summary
@@ -51,6 +52,9 @@ type itemView struct {
 // WriteHTML renders a self-contained report. Thumbnails are embedded as data
 // URLs; the document uses no scripts and no external assets.
 func WriteHTML(w io.Writer, report Report) error {
+	if report.Comparison != nil {
+		return writeComparisonHTML(w, report)
+	}
 	view := newReportView(report)
 	if err := reportTemplate.Execute(w, view); err != nil {
 		return fmt.Errorf("scan: render report: %w", err)
@@ -75,13 +79,17 @@ func newReportView(report Report) reportView {
 		Roots:     strings.Join(report.Roots, ", "),
 		Generated: report.GeneratedAt.Format("2006-01-02 15:04"),
 		Profile:   report.Profile,
+		Policy:    report.Policy,
 		Duration:  (time.Duration(report.DurationMs) * time.Millisecond).Round(time.Millisecond).String(),
 		Version:   report.Version,
 		Summary:   report.Summary,
 		Rows:      make([]itemView, 0, len(report.Items)),
 	}
 	if view.Profile == "" {
-		view.Profile = "balanced"
+		view.Profile = defaultProfileName
+	}
+	if view.Policy == "" {
+		view.Policy = "balanced"
 	}
 	for _, item := range report.Items {
 		row := newItemView(item)
@@ -134,7 +142,7 @@ func verdictText(item Item) (string, string) {
 	case engine.VerdictSuggestive:
 		return engine.VerdictSuggestive, engine.VerdictSuggestive
 	case engine.VerdictSFW:
-		return "sfw", "sfw"
+		return engine.VerdictSFW, engine.VerdictSFW
 	default:
 		return verdictUnknown, verdictUnknown
 	}
@@ -242,7 +250,7 @@ footer { margin-top: 2.5rem; color: var(--muted); font-size: 0.82rem; }
 <header>
   <p class="eyebrow">NSFW Sherlock</p>
   <h1>Scan report</h1>
-  <p class="meta">{{.Roots}} &middot; {{.Generated}} &middot; profile {{.Profile}} &middot; {{.Duration}}</p>
+  <p class="meta">{{.Roots}} &middot; {{.Generated}} &middot; profile {{.Profile}} &middot; policy {{.Policy}} &middot; {{.Duration}}</p>
 </header>
 <main>
   <section class="cards" aria-label="Summary">

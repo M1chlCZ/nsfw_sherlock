@@ -98,7 +98,7 @@ func newApp(
 		maxImageBytes:  cfg.MaxImageBytes,
 		maxImagePixels: cfg.MaxImagePixels,
 		imageURL:       netguard.New(cfg.MaxImageBytes, cfg.URLAllowPrivate),
-		video:          video.New(cfg.FFmpegPath),
+		video:          video.NewWithProbe(cfg.FFmpegPath, cfg.FFprobePath),
 		videoLimits: video.Limits{
 			FPS:       cfg.VideoSampleFPS,
 			MaxFrames: cfg.VideoMaxFrames,
@@ -232,6 +232,7 @@ type picRequest struct {
 	URL         string  `json:"url"`
 	Filename    string  `json:"filename"`
 	Sensitivity float64 `json:"sensitivity"`
+	Policy      string  `json:"policy"`
 }
 
 type checkResponse struct {
@@ -298,17 +299,17 @@ func (h *handlers) picAnalyze(c fiber.Ctx) error {
 }
 
 func (h *handlers) picAnalysis(c fiber.Ctx, endpoint string, build func(engine.Analysis, bool) any) error {
-	data, sensitivity, ok := h.picData(c)
+	data, sensitivity, policy, ok := h.picData(c)
 	if !ok {
 		return nil
 	}
-	key := cacheKey(endpoint, sensitivity, data)
+	key := cacheKey(endpoint, sensitivity, policy, data)
 	if h.cache != nil {
 		if body, hit := h.cache.get(key); hit {
 			return sendCachedJSON(c, body)
 		}
 	}
-	analysis, err := h.analyzeData(c.Context(), data, sensitivity)
+	analysis, err := h.analyzeData(c.Context(), data, sensitivity, policy)
 	if err != nil {
 		return utils.ReportError(c, err.Error(), analyzeErrorStatus(err))
 	}
@@ -320,10 +321,15 @@ func (h *handlers) picAnalysis(c fiber.Ctx, endpoint string, build func(engine.A
 	return h.sendJSON(c, key, build(analysis, nsfwText))
 }
 
-func (h *handlers) analyzeData(ctx context.Context, data []byte, sensitivity float64) (engine.Analysis, error) {
+func (h *handlers) analyzeData(
+	ctx context.Context,
+	data []byte,
+	sensitivity float64,
+	policy string,
+) (engine.Analysis, error) {
 	ctx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
-	analysis, err := h.analyzer.AnalyzeWith(ctx, data, engine.AnalyzeOptions{Sensitivity: sensitivity})
+	analysis, err := h.analyzer.AnalyzeWith(ctx, data, engine.AnalyzeOptions{Sensitivity: sensitivity, Policy: policy})
 	if err != nil {
 		return engine.Analysis{}, err
 	}
@@ -349,22 +355,22 @@ func sendCachedJSON(c fiber.Ctx, body []byte) error {
 	return c.Send(body)
 }
 
-func (h *handlers) picData(c fiber.Ctx) ([]byte, float64, bool) {
+func (h *handlers) picData(c fiber.Ctx) ([]byte, float64, string, bool) {
 	var req picRequest
 	if err := c.Bind().JSON(&req); err != nil {
 		_ = utils.ReportError(c, err.Error(), fiber.StatusBadRequest)
-		return nil, 0, false
+		return nil, 0, "", false
 	}
 	if err := validateSensitivity(req.Sensitivity); err != nil {
 		_ = utils.ReportError(c, err.Error(), fiber.StatusBadRequest)
-		return nil, 0, false
+		return nil, 0, "", false
 	}
 	data, err := h.resolvePic(c.Context(), req)
 	if err != nil {
 		_ = utils.ReportError(c, err.Error(), fiber.StatusBadRequest)
-		return nil, 0, false
+		return nil, 0, "", false
 	}
-	return data, req.Sensitivity, true
+	return data, req.Sensitivity, req.Policy, true
 }
 
 type batchRequest struct {
@@ -423,6 +429,7 @@ func (h *handlers) picBatchMultipart(c fiber.Ctx) error {
 	if !ok {
 		return utils.ReportError(c, sensitivityMessage, fiber.StatusBadRequest)
 	}
+	policy := c.FormValue("policy")
 	results := make([]any, len(files))
 	g, gctx := errgroup.WithContext(c.Context())
 	g.SetLimit(min(h.batchMax, requestConcurrency))
@@ -433,7 +440,7 @@ func (h *handlers) picBatchMultipart(c fiber.Ctx) error {
 				results[i] = utils.ErrorResult(err.Error())
 				return nil
 			}
-			results[i] = h.checkBytes(gctx, data, sensitivity)
+			results[i] = h.checkBytes(gctx, data, sensitivity, policy)
 			return nil
 		})
 	}
@@ -486,17 +493,17 @@ func (h *handlers) checkOne(ctx context.Context, req picRequest) any {
 	if err != nil {
 		return utils.ErrorResult(err.Error())
 	}
-	return h.checkBytes(ctx, data, req.Sensitivity)
+	return h.checkBytes(ctx, data, req.Sensitivity, req.Policy)
 }
 
-func (h *handlers) checkBytes(ctx context.Context, data []byte, sensitivity float64) any {
-	key := cacheKey("/pic/check", sensitivity, data)
+func (h *handlers) checkBytes(ctx context.Context, data []byte, sensitivity float64, policy string) any {
+	key := cacheKey("/pic/check", sensitivity, policy, data)
 	if h.cache != nil {
 		if body, hit := h.cache.get(key); hit {
 			return json.RawMessage(body)
 		}
 	}
-	analysis, err := h.analyzeData(ctx, data, sensitivity)
+	analysis, err := h.analyzeData(ctx, data, sensitivity, policy)
 	if err != nil {
 		return utils.ErrorResult(err.Error())
 	}
@@ -535,7 +542,7 @@ func analyzeErrorStatus(err error) int {
 		return fiber.StatusBadRequest
 	case errors.Is(err, context.DeadlineExceeded):
 		return fiber.StatusGatewayTimeout
-	case errors.Is(err, engine.ErrInvalidSensitivity):
+	case errors.Is(err, engine.ErrInvalidSensitivity), errors.Is(err, engine.ErrUnknownPolicy):
 		return fiber.StatusBadRequest
 	default:
 		return fiber.StatusInternalServerError

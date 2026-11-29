@@ -50,9 +50,11 @@ type Extractor interface {
 type FFmpeg struct {
 	// Path is the ffmpeg binary; "ffmpeg" by default.
 	Path string
+	// ProbePath is the ffprobe binary. Empty disables duration probing.
+	ProbePath string
 }
 
-// New returns an FFmpeg extractor; an empty path means ffmpeg from PATH.
+// New returns an FFmpeg extractor without duration probing.
 func New(path string) *FFmpeg {
 	if strings.TrimSpace(path) == "" {
 		path = "ffmpeg"
@@ -60,15 +62,31 @@ func New(path string) *FFmpeg {
 	return &FFmpeg{Path: path}
 }
 
+// NewWithProbe returns an FFmpeg extractor that probes the duration with
+// ffprobe so long videos are sampled across their whole duration.
+func NewWithProbe(path, probePath string) *FFmpeg {
+	extractor := New(path)
+	probePath = strings.TrimSpace(probePath)
+	if probePath == "" {
+		probePath = "ffprobe"
+	}
+	extractor.ProbePath = probePath
+	return extractor
+}
+
 // Extract decodes the video at path into at most Limits.MaxFrames PNG frames.
 //
-// The extractor samples Limits.FPS frames per second, scales frames down to
-// Limits.MaxWidth, and returns the frames in time order.
+// The extractor samples at most Limits.FPS frames per second. When the
+// duration is known, the effective rate is lowered so MaxFrames covers the
+// whole video. Frames are scaled down to Limits.MaxWidth and returned in time
+// order.
 func (f *FFmpeg) Extract(ctx context.Context, path string, limits Limits) ([]Frame, error) {
 	if _, err := exec.LookPath(f.Path); err != nil {
 		return nil, fmt.Errorf("%w: %s", ErrFFmpegMissing, f.Path)
 	}
 	limits = normalize(limits)
+	duration := f.probeDuration(ctx, path)
+	fps := effectiveFPS(duration, limits.FPS, limits.MaxFrames)
 	dir, err := os.MkdirTemp("", "nsfw-frames-*")
 	if err != nil {
 		return nil, fmt.Errorf("video: cannot create the frame directory: %w", err)
@@ -81,7 +99,7 @@ func (f *FFmpeg) Extract(ctx context.Context, path string, limits Limits) ([]Fra
 		"-i", path,
 		"-vf", fmt.Sprintf(
 			"fps=%s,scale=w='min(iw,%d)':h=-2",
-			formatNumber(limits.FPS),
+			formatNumber(fps),
 			limits.MaxWidth,
 		),
 		"-frames:v", strconv.Itoa(limits.MaxFrames),
@@ -112,7 +130,7 @@ func (f *FFmpeg) Extract(ctx context.Context, path string, limits Limits) ([]Fra
 		}
 		frames = append(frames, Frame{
 			Index:  index + 1,
-			TimeMs: int64(float64(index) / limits.FPS * 1000),
+			TimeMs: int64(float64(index) / fps * 1000),
 			Data:   data,
 		})
 	}
@@ -120,6 +138,44 @@ func (f *FFmpeg) Extract(ctx context.Context, path string, limits Limits) ([]Fra
 		return nil, ErrNoFrames
 	}
 	return frames, nil
+}
+
+func effectiveFPS(duration, fps float64, maxFrames int) float64 {
+	if duration <= 0 || maxFrames <= 0 || fps <= 0 {
+		return fps
+	}
+	coverage := float64(maxFrames) / duration
+	if coverage < fps {
+		return coverage
+	}
+	return fps
+}
+
+func (f *FFmpeg) probeDuration(ctx context.Context, path string) float64 {
+	if f.ProbePath == "" {
+		return 0
+	}
+	if _, err := exec.LookPath(f.ProbePath); err != nil {
+		return 0
+	}
+	//nolint:gosec // No shell: the binary comes from config, the input is a local file.
+	command := exec.CommandContext(
+		ctx,
+		f.ProbePath,
+		"-v", "error",
+		"-show_entries", "format=duration",
+		"-of", "default=noprint_wrappers=1:nokey=1",
+		path,
+	)
+	output, err := command.Output()
+	if err != nil {
+		return 0
+	}
+	value, err := strconv.ParseFloat(strings.TrimSpace(string(output)), 64)
+	if err != nil || value <= 0 {
+		return 0
+	}
+	return value
 }
 
 func normalize(limits Limits) Limits {

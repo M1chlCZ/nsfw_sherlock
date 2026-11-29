@@ -105,3 +105,48 @@ func TestExtractRunsRealFFmpeg(t *testing.T) {
 		t.Fatalf("first frame time = %d, want 0", frames[0].TimeMs)
 	}
 }
+
+func TestEffectiveFPS(t *testing.T) {
+	cases := []struct {
+		duration float64
+		fps      float64
+		max      int
+		want     float64
+	}{
+		{300, 1, 24, 0.08},
+		{10, 1, 24, 1},
+		{0, 1, 24, 1},
+		{300, 2, 24, 0.08},
+		{0.5, 1, 24, 1},
+	}
+	for _, testCase := range cases {
+		got := effectiveFPS(testCase.duration, testCase.fps, testCase.max)
+		if got != testCase.want {
+			t.Errorf("effectiveFPS(%v, %v, %d) = %v, want %v",
+				testCase.duration, testCase.fps, testCase.max, got, testCase.want)
+		}
+	}
+}
+
+func TestExtractUsesProbedDuration(t *testing.T) {
+	argsFile := filepath.Join(t.TempDir(), "args.txt")
+	t.Setenv("ARGS_FILE", argsFile)
+	ffmpeg := writeScript(t, `out=""
+for arg in "$@"; do out="$arg"; done
+printf '%s\n' "$@" > "$ARGS_FILE"
+dir=$(dirname "$out")
+printf 'frame' > "$dir/frame-0001.png"
+`)
+	probe := writeScript(t, "printf '100'\n")
+	extractor := NewWithProbe(ffmpeg, probe)
+	if _, err := extractor.Extract(context.Background(), "clip.mp4", Limits{FPS: 1, MaxFrames: 4}); err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+	args, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatalf("read args: %v", err)
+	}
+	if !strings.Contains(string(args), "fps=0.04") {
+		t.Fatalf("ffmpeg args = %s, want fps=0.04", args)
+	}
+}

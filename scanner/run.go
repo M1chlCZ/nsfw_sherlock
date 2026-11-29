@@ -35,6 +35,9 @@ type cliOptions struct {
 	noThumbnails  bool
 	maxThumbnails int
 	sensitivity   float64
+	policy        string
+	compare       string
+	labels        string
 	profile       string
 	provider      string
 	deviceID      int
@@ -90,6 +93,9 @@ func parseOptions(args []string, output io.Writer) (cliOptions, error) {
 		"largest number of embedded thumbnails (0 uses the default)",
 	)
 	flags.Float64Var(&options.sensitivity, "sensitivity", 0, "threshold scale between 0.1 and 10")
+	flags.StringVar(&options.policy, "policy", "", "decision policy (default from NSFW_POLICY)")
+	flags.StringVar(&options.compare, "compare-policies", "", "comma-separated policies for a comparison report")
+	flags.StringVar(&options.labels, "labels", "", "CSV of path,label for a comparison evaluation")
 	flags.StringVar(&options.profile, "profile", "", "model profile (default from NSFW_PROFILE)")
 	flags.StringVar(&options.provider, "provider", "", "execution provider (default from ORT_PROVIDER)")
 	flags.IntVar(&options.deviceID, "device-id", options.deviceID, "GPU device index")
@@ -101,6 +107,20 @@ func parseOptions(args []string, output io.Writer) (cliOptions, error) {
 		return cliOptions{}, err
 	}
 	return options, nil
+}
+
+func splitPolicies(value string) []string {
+	if strings.TrimSpace(value) == "" {
+		return nil
+	}
+	parts := strings.Split(value, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if policy := strings.TrimSpace(part); policy != "" {
+			out = append(out, policy)
+		}
+	}
+	return out
 }
 
 func reorderArgs(flags *flag.FlagSet, args []string) []string {
@@ -152,6 +172,16 @@ func (o cliOptions) validate() error {
 	if o.sensitivity != 0 && (o.sensitivity < 0.1 || o.sensitivity > 10) {
 		return errors.New("--sensitivity must be between 0.1 and 10")
 	}
+	compare := splitPolicies(o.compare)
+	if o.policy != "" && len(compare) > 0 {
+		return errors.New("--policy and --compare-policies cannot be combined")
+	}
+	if len(compare) == 1 {
+		return errors.New("--compare-policies needs at least two policies")
+	}
+	if o.labels != "" && len(compare) == 0 {
+		return errors.New("--labels requires --compare-policies")
+	}
 	switch o.failOn {
 	case failOff, failExplicit, failSuggestive, failError:
 	default:
@@ -180,16 +210,66 @@ func runScan(ctx context.Context, options cliOptions, version string, stderr io.
 	if options.deviceID >= 0 {
 		cfg.ORTDeviceID = options.deviceID
 	}
+	analyzer, err := newScannerAnalyzer(ctx, cfg, stderr)
+	if err != nil {
+		return Report{}, err
+	}
+	defer func() { _ = analyzer.Close() }()
+
+	policy := options.policy
+	if policy == "" {
+		policy = cfg.Policy
+	}
+	compare := splitPolicies(options.compare)
+	optionsReport, err := Scan(ctx, analyzer, Options{
+		Roots:           options.paths,
+		Recursive:       options.recursive,
+		Workers:         options.workers,
+		Sensitivity:     options.sensitivity,
+		Policy:          policy,
+		ComparePolicies: compare,
+		LabelsFile:      options.labels,
+		MaxBytes:        cfg.MaxImageBytes,
+		MaxPixels:       cfg.MaxImagePixels,
+		Thumbnails:      !options.noThumbnails,
+		MaxThumbnails:   options.maxThumbnails,
+		ThumbnailWidth:  thumbnailWidth,
+		Profile:         cfg.Profile,
+		Version:         version,
+		Progress:        progressPrinter(options.progress, stderr),
+	})
+	if err != nil {
+		return Report{}, err
+	}
+	if err := writeReport(options, optionsReport); err != nil {
+		return Report{}, err
+	}
+	printScanSummary(stderr, optionsReport)
+	_, _ = fmt.Fprintf(stderr, "report: %s\n", options.out)
+	if options.jsonl != "" {
+		_, _ = fmt.Fprintf(stderr, "jsonl: %s\n", options.jsonl)
+	}
+	if optionsReport.HasThumbnails() {
+		_, _ = fmt.Fprintln(stderr, "the report embeds flagged images; store and share it accordingly")
+	}
+	return optionsReport, nil
+}
+
+func newScannerAnalyzer(
+	ctx context.Context,
+	cfg config.Config,
+	stderr io.Writer,
+) (*engine.Engine, error) {
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	if err := engine.InitRuntime(cfg.ORTLib); err != nil {
-		return Report{}, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"onnxruntime unavailable: set ORT_LIB or run scripts/fetch-models.sh --ort-only: %w",
 			err,
 		)
 	}
 	manifest, err := engine.LoadManifest(cfg.Manifest)
 	if err != nil {
-		return Report{}, err
+		return nil, err
 	}
 	analyzer, err := engine.NewEngine(manifest, engine.Options{
 		Profile:       cfg.Profile,
@@ -199,58 +279,50 @@ func runScan(ctx context.Context, options cliOptions, version string, stderr io.
 		PoolSize:      cfg.SessionPoolSize,
 		AllowDegraded: cfg.AllowDegraded,
 		Limits:        engine.Limits{MaxBytes: cfg.MaxImageBytes, MaxPixels: cfg.MaxImagePixels},
+		PoliciesFile:  cfg.PoliciesFile,
+		DefaultPolicy: cfg.Policy,
 		Log:           logger,
 	})
 	if err != nil {
-		return Report{}, err
+		return nil, err
 	}
-	defer func() { _ = analyzer.Close() }()
 	warmUpCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	warmUpErr := analyzer.WarmUp(warmUpCtx)
 	cancel()
 	if warmUpErr != nil {
-		return Report{}, warmUpErr
+		_ = analyzer.Close()
+		return nil, warmUpErr
 	}
+	return analyzer, nil
+}
 
-	optionsReport, err := Scan(ctx, analyzer, Options{
-		Roots:          options.paths,
-		Recursive:      options.recursive,
-		Workers:        options.workers,
-		Sensitivity:    options.sensitivity,
-		MaxBytes:       cfg.MaxImageBytes,
-		MaxPixels:      cfg.MaxImagePixels,
-		Thumbnails:     !options.noThumbnails,
-		MaxThumbnails:  options.maxThumbnails,
-		ThumbnailWidth: thumbnailWidth,
-		Profile:        cfg.Profile,
-		Version:        version,
-		Progress:       progressPrinter(options.progress, stderr),
-	})
-	if err != nil {
-		return Report{}, err
+func printScanSummary(stderr io.Writer, report Report) {
+	if report.Comparison != nil {
+		for _, entry := range report.Comparison.Policies {
+			summary := entry.Summary
+			_, _ = fmt.Fprintf(
+				stderr,
+				"policy %s: %d safe, %d suggestive, %d explicit, %d errors\n",
+				entry.Name,
+				summary.SFW,
+				summary.Suggestive,
+				summary.Explicit,
+				summary.Errors,
+			)
+		}
+		return
 	}
-	if err := writeReport(options, optionsReport); err != nil {
-		return Report{}, err
-	}
-	summary := optionsReport.Summary
+	summary := report.Summary
 	_, _ = fmt.Fprintf(
 		stderr,
 		"scanned %d files in %d ms: %d safe, %d suggestive, %d explicit, %d errors\n",
 		summary.Total,
-		optionsReport.DurationMs,
+		report.DurationMs,
 		summary.SFW,
 		summary.Suggestive,
 		summary.Explicit,
 		summary.Errors,
 	)
-	_, _ = fmt.Fprintf(stderr, "report: %s\n", options.out)
-	if options.jsonl != "" {
-		_, _ = fmt.Fprintf(stderr, "jsonl: %s\n", options.jsonl)
-	}
-	if optionsReport.HasThumbnails() {
-		_, _ = fmt.Fprintln(stderr, "the report embeds flagged images; store and share it accordingly")
-	}
-	return optionsReport, nil
 }
 
 func writeReport(options cliOptions, report Report) error {

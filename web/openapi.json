@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "NSFW Sherlock API",
-    "version": "1.5.1",
+    "version": "1.6.0",
     "description": "Self-hosted image moderation over HTTP. Analyze photos and anime, detect explicit regions, explain the verdict, annotate evidence, scan folders offline and run batches in the background.",
     "license": {
       "name": "AGPL-3.0",
@@ -284,6 +284,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "X-NSFW-Policy": {
+                "description": "The policy used for the verdict.",
+                "schema": {
+                  "type": "string"
+                }
               }
             },
             "content": {
@@ -370,7 +376,16 @@
           "429": {
             "$ref": "#/components/responses/RateLimited"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "policy",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/pic/batch": {
@@ -404,6 +419,9 @@
                     "type": "number",
                     "minimum": 0.1,
                     "maximum": 10
+                  },
+                  "policy": {
+                    "type": "string"
                   }
                 }
               }
@@ -462,6 +480,9 @@
                     "type": "number",
                     "minimum": 0.1,
                     "maximum": 10
+                  },
+                  "policy": {
+                    "type": "string"
                   }
                 }
               }
@@ -532,6 +553,9 @@
                   "callbackUrl": {
                     "type": "string",
                     "format": "uri"
+                  },
+                  "policy": {
+                    "type": "string"
                   }
                 }
               }
@@ -856,6 +880,10 @@
             "maximum": 10,
             "default": 1,
             "description": "Higher values flag more images."
+          },
+          "policy": {
+            "type": "string",
+            "description": "Named decision policy (strict, balanced, lenient or a custom policy). Empty uses the server default."
           }
         },
         "oneOf": [
@@ -1019,6 +1047,18 @@
           },
           "elapsedMs": {
             "type": "integer"
+          },
+          "policy": {
+            "type": "string",
+            "description": "The policy that produced this result."
+          },
+          "frames": {
+            "type": "integer",
+            "description": "Frames in an animated GIF, when more than one."
+          },
+          "frame": {
+            "type": "integer",
+            "description": "1-based GIF frame that produced the verdict."
           }
         }
       },
@@ -1265,6 +1305,10 @@
           },
           "elapsedMs": {
             "type": "integer"
+          },
+          "earlyExit": {
+            "type": "boolean",
+            "description": "Analysis stopped after the first explicit frame."
           }
         }
       },
@@ -1360,6 +1404,18 @@
           },
           "elapsedMs": {
             "type": "integer"
+          },
+          "policy": {
+            "type": "string",
+            "description": "The policy that produced this result."
+          },
+          "frames": {
+            "type": "integer",
+            "description": "Frames in an animated GIF, when more than one."
+          },
+          "frame": {
+            "type": "integer",
+            "description": "1-based GIF frame that produced the verdict."
           }
         }
       },

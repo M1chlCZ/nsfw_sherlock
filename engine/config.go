@@ -24,6 +24,10 @@ type Options struct {
 	AllowDegraded bool
 	// VerifySHA controls SHA-256 verification of model files.
 	VerifySHA *bool
+	// PoliciesFile is an optional JSON file with additional policies.
+	PoliciesFile string
+	// DefaultPolicy names the policy used when a request does not select one.
+	DefaultPolicy string
 	// Limits bounds accepted image sizes.
 	Limits Limits
 	// Log receives engine diagnostics.
@@ -46,6 +50,9 @@ func (o Options) withDefaults() Options {
 	if o.VerifySHA == nil {
 		verify := true
 		o.VerifySHA = &verify
+	}
+	if o.DefaultPolicy == "" {
+		o.DefaultPolicy = PolicyBalanced
 	}
 	if o.Limits == (Limits{}) {
 		o.Limits = defaultLimits

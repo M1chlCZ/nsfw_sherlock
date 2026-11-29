@@ -491,3 +491,23 @@ func TestLoadURLAllowPrivate(t *testing.T) {
 		t.Fatal("Load accepted an invalid URL_ALLOW_PRIVATE")
 	}
 }
+
+func TestLoadPolicySettings(t *testing.T) {
+	cfg, err := Load(getenvFrom(map[string]string{
+		"NSFW_POLICY":   "strict",
+		"POLICIES_FILE": "/etc/nsfw-sherlock/policies.json",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Policy != "strict" || cfg.PoliciesFile != "/etc/nsfw-sherlock/policies.json" {
+		t.Fatalf("policy settings = %q/%q", cfg.Policy, cfg.PoliciesFile)
+	}
+	cfg, err = Load(getenvFrom(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Policy != "" || cfg.PoliciesFile != "" {
+		t.Fatalf("default policy settings = %q/%q", cfg.Policy, cfg.PoliciesFile)
+	}
+}

@@ -22,18 +22,21 @@ type Analyzer interface {
 
 // Options controls one scan.
 type Options struct {
-	Roots          []string
-	Recursive      bool
-	Workers        int
-	Sensitivity    float64
-	MaxBytes       int64
-	MaxPixels      int64
-	Thumbnails     bool
-	MaxThumbnails  int
-	ThumbnailWidth int
-	Profile        string
-	Version        string
-	Progress       func(done, total int, item Item)
+	Roots           []string
+	Recursive       bool
+	Workers         int
+	Sensitivity     float64
+	Policy          string
+	ComparePolicies []string
+	LabelsFile      string
+	MaxBytes        int64
+	MaxPixels       int64
+	Thumbnails      bool
+	MaxThumbnails   int
+	ThumbnailWidth  int
+	Profile         string
+	Version         string
+	Progress        func(done, total int, item Item)
 }
 
 // Summary counts the verdicts in a report.
@@ -47,28 +50,35 @@ type Summary struct {
 
 // Item is the result for one file.
 type Item struct {
-	Path       string             `json:"path"`
-	Bytes      int64              `json:"bytes"`
-	Verdict    string             `json:"verdict,omitempty"`
-	Score      float32            `json:"score"`
-	NSFW       float32            `json:"nsfw"`
-	Labels     engine.Labels      `json:"labels"`
-	Detections []engine.Detection `json:"detections,omitempty"`
-	Reasons    []engine.Reason    `json:"reasons,omitempty"`
-	Error      string             `json:"error,omitempty"`
-	ElapsedMs  int64              `json:"elapsedMs"`
-	Thumbnail  []byte             `json:"-"`
+	Path       string                  `json:"path"`
+	Bytes      int64                   `json:"bytes"`
+	Verdict    string                  `json:"verdict,omitempty"`
+	Policy     string                  `json:"policy,omitempty"`
+	Score      float32                 `json:"score"`
+	NSFW       float32                 `json:"nsfw"`
+	Labels     engine.Labels           `json:"labels"`
+	Detections []engine.Detection      `json:"detections,omitempty"`
+	Reasons    []engine.Reason         `json:"reasons,omitempty"`
+	Policies   map[string]PolicyResult `json:"policies,omitempty"`
+	Frames     int                     `json:"frames,omitempty"`
+	Frame      int                     `json:"frame,omitempty"`
+	Error      string                  `json:"error,omitempty"`
+	ElapsedMs  int64                   `json:"elapsedMs"`
+	Thumbnail  []byte                  `json:"-"`
 }
 
 // Report is one completed scan.
 type Report struct {
-	GeneratedAt time.Time `json:"generatedAt"`
-	Profile     string    `json:"profile"`
-	Version     string    `json:"version"`
-	Roots       []string  `json:"roots"`
-	Items       []Item    `json:"items"`
-	Summary     Summary   `json:"summary"`
-	DurationMs  int64     `json:"durationMs"`
+	GeneratedAt time.Time   `json:"generatedAt"`
+	Profile     string      `json:"profile"`
+	Policy      string      `json:"policy"`
+	Version     string      `json:"version"`
+	Roots       []string    `json:"roots"`
+	PolicyNames []string    `json:"policyNames,omitempty"`
+	Comparison  *Comparison `json:"comparison,omitempty"`
+	Items       []Item      `json:"items"`
+	Summary     Summary     `json:"summary"`
+	DurationMs  int64       `json:"durationMs"`
 }
 
 // HasThumbnails reports whether any item carries an embedded preview.
@@ -82,6 +92,7 @@ func (r Report) HasThumbnails() bool {
 }
 
 const (
+	defaultProfileName   = "balanced"
 	defaultWorkers       = 2
 	maxWorkers           = 32
 	defaultMaxThumbnails = 200
@@ -151,6 +162,9 @@ func Scan(ctx context.Context, analyzer Analyzer, opts Options) (Report, error) 
 	if analyzer == nil {
 		return Report{}, fmt.Errorf("scan: nil analyzer")
 	}
+	if len(opts.ComparePolicies) > 0 {
+		return scanComparison(ctx, analyzer, opts)
+	}
 	started := time.Now()
 	paths, err := CollectPaths(opts.Roots, opts.Recursive)
 	if err != nil {
@@ -199,6 +213,7 @@ func Scan(ctx context.Context, analyzer Analyzer, opts Options) (Report, error) 
 	report := Report{
 		GeneratedAt: time.Now(),
 		Profile:     opts.Profile,
+		Policy:      reportPolicy(opts.Policy, items),
 		Version:     opts.Version,
 		Roots:       append([]string(nil), opts.Roots...),
 		Items:       items,
@@ -227,13 +242,17 @@ func analyzeFile(ctx context.Context, path string, analyzer Analyzer, opts Optio
 		return item
 	}
 	started := time.Now()
-	analysis, err := analyzer.AnalyzeWith(ctx, data, engine.AnalyzeOptions{Sensitivity: opts.Sensitivity})
+	analysis, err := analyzer.AnalyzeWith(ctx, data, engine.AnalyzeOptions{
+		Sensitivity: opts.Sensitivity,
+		Policy:      opts.Policy,
+	})
 	item.ElapsedMs = time.Since(started).Milliseconds()
 	if err != nil {
 		item.Error = err.Error()
 		return item
 	}
 	item.Verdict = analysis.Verdict
+	item.Policy = analysis.Policy
 	item.Score = analysis.NSFW
 	if len(analysis.Reasons) > 0 {
 		item.Score = analysis.Reasons[0].Score
@@ -242,7 +261,21 @@ func analyzeFile(ctx context.Context, path string, analyzer Analyzer, opts Optio
 	item.Labels = analysis.Labels
 	item.Detections = analysis.Detections
 	item.Reasons = analysis.Reasons
+	item.Frames = analysis.Frames
+	item.Frame = analysis.Frame
 	return item
+}
+
+func reportPolicy(requested string, items []Item) string {
+	if requested != "" {
+		return requested
+	}
+	for _, item := range items {
+		if item.Policy != "" {
+			return item.Policy
+		}
+	}
+	return engine.PolicyBalanced
 }
 
 func summarize(items []Item) Summary {

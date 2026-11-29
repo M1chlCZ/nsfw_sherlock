@@ -20,6 +20,9 @@ spec:
     metadata:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- if .Values.policies }}
+        checksum/policies: {{ include (print $.Template.BasePath "/policies.yaml") . | sha256sum }}
+        {{- end }}
         {{- if or .Values.auth.apiKeys .Values.webhook.secret }}
         checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
         {{- end }}
@@ -86,10 +89,22 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 3
             failureThreshold: 6
+          {{- if .Values.policies }}
+          volumeMounts:
+            - name: policies
+              mountPath: /etc/nsfw-sherlock
+              readOnly: true
+          {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
+      {{- if .Values.policies }}
+      volumes:
+        - name: policies
+          configMap:
+            name: {{ include "nsfw-sherlock.fullname" . }}-policies
+      {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

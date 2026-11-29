@@ -1,0 +1,11 @@
+{{- if .Values.policies }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "nsfw-sherlock.fullname" . }}-policies
+  labels:
+    {{- include "nsfw-sherlock.labels" . | nindent 4 }}
+data:
+  policies.json: |
+    {"version": 1, "policies": {{ toJson .Values.policies }}}
+{{- end }}

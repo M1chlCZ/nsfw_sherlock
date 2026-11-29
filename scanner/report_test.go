@@ -144,6 +144,7 @@ func TestParseOptionsCustom(t *testing.T) {
 		"--max-thumbnails", "10",
 		"--sensitivity", "1.5",
 		"--profile", "fast",
+		"--policy", "strict",
 		"--provider", "cuda",
 		"--device-id", "1",
 	}, io.Discard)
@@ -153,7 +154,7 @@ func TestParseOptionsCustom(t *testing.T) {
 	if len(options.paths) != 2 || options.out != "report.html" || options.jsonl != "results.jsonl" ||
 		options.workers != 4 || options.recursive || options.failOn != "suggestive" ||
 		!options.noThumbnails || options.maxThumbnails != 10 || options.sensitivity != 1.5 ||
-		options.profile != "fast" || options.provider != "cuda" || options.deviceID != 1 {
+		options.profile != "fast" || options.provider != "cuda" || options.deviceID != 1 || options.policy != "strict" {
 		t.Fatalf("options = %+v", options)
 	}
 }

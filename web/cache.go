@@ -33,9 +33,11 @@ func newResponseCache(maxEntries int) *responseCache {
 	}
 }
 
-func cacheKey(endpoint string, sensitivity float64, data []byte) string {
+func cacheKey(endpoint string, sensitivity float64, policy string, data []byte) string {
 	digest := sha256.New()
 	digest.Write([]byte(endpoint))
+	digest.Write([]byte{0})
+	digest.Write([]byte(policy))
 	digest.Write([]byte{0})
 	var encoded [8]byte
 	binary.LittleEndian.PutUint64(encoded[:], math.Float64bits(sensitivity))

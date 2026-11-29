@@ -5,13 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"math"
 	"path/filepath"
-	"slices"
 	"sync"
-	"time"
-
-	"golang.org/x/sync/errgroup"
 )
 
 const maxEngineWarnings = 64
@@ -32,10 +27,12 @@ type modelEntry struct {
 
 // Engine owns the model sessions for one manifest profile and combines their outputs into an Analysis.
 type Engine struct {
-	entries []modelEntry
-	profile string
-	opts    Options
-	rules   DetectionRules
+	entries       []modelEntry
+	profile       string
+	opts          Options
+	rules         DetectionRules
+	policies      map[string]Policy
+	defaultPolicy string
 
 	mu              sync.Mutex
 	warnings        []string
@@ -124,6 +121,12 @@ func NewEngine(m *Manifest, opts Options) (*Engine, error) {
 
 	e := newEngineFromEntries(entries, opts.Profile, opts)
 	e.closers = closers
+	if err := e.loadPolicySet(opts.PoliciesFile, m); err != nil {
+		if closeErr := closeCreated(); closeErr != nil {
+			return nil, errors.Join(err, closeErr)
+		}
+		return nil, err
+	}
 	for _, warning := range warnings {
 		e.addWarning(warning.model, warning.message)
 	}
@@ -131,13 +134,58 @@ func NewEngine(m *Manifest, opts Options) (*Engine, error) {
 }
 
 func newEngineFromEntries(entries []modelEntry, profile string, opts Options) *Engine {
+	opts = opts.withDefaults()
 	return &Engine{
-		entries:      entries,
-		profile:      profile,
-		opts:         opts.withDefaults(),
-		rules:        deriveRules(entries),
-		warnedModels: make(map[string]struct{}),
+		entries:       entries,
+		profile:       profile,
+		opts:          opts,
+		rules:         deriveRules(entries),
+		policies:      builtinPolicies(),
+		defaultPolicy: opts.DefaultPolicy,
+		warnedModels:  make(map[string]struct{}),
 	}
+}
+
+func (e *Engine) loadPolicySet(path string, manifest *Manifest) error {
+	policies, err := loadPolicies(path)
+	if err != nil {
+		return err
+	}
+	known := detectorClassSet(manifest)
+	for name, policy := range policies {
+		if err := validatePolicyClasses(policy, known); err != nil {
+			return fmt.Errorf("engine: policy %q: %w", name, err)
+		}
+	}
+	if _, ok := policies[e.defaultPolicy]; !ok {
+		return fmt.Errorf("%w: %q", ErrUnknownPolicy, e.defaultPolicy)
+	}
+	e.policies = policies
+	return nil
+}
+
+func detectorClassSet(manifest *Manifest) map[string]struct{} {
+	known := make(map[string]struct{})
+	for _, model := range manifest.Models {
+		if model.Detector == nil {
+			continue
+		}
+		for _, class := range model.Detector.Classes {
+			known[class] = struct{}{}
+		}
+	}
+	return known
+}
+
+func (e *Engine) resolvePolicy(name string) (Policy, error) {
+	if name == "" {
+		name = e.defaultPolicy
+	}
+	policy, ok := e.policies[name]
+	if !ok {
+		return Policy{}, fmt.Errorf("%w: %q", ErrUnknownPolicy, name)
+	}
+	return policy, nil
 }
 
 func buildEntry(model Model, opts Options) (modelEntry, func() error, error) {
@@ -203,109 +251,6 @@ func deriveRules(entries []modelEntry) DetectionRules {
 		}
 	}
 	return rules
-}
-
-// AnalyzeOptions controls one AnalyzeWith call.
-type AnalyzeOptions struct {
-	Sensitivity float64
-}
-
-// ErrInvalidSensitivity reports a sensitivity outside 0.1..10.
-var ErrInvalidSensitivity = errors.New("engine: sensitivity must be between 0.1 and 10")
-
-// Analyze decodes data, runs every loaded model concurrently, and combines their outputs.
-func (e *Engine) Analyze(ctx context.Context, data []byte) (Analysis, error) {
-	return e.AnalyzeWith(ctx, data, AnalyzeOptions{})
-}
-
-// AnalyzeWith is Analyze with explicit options.
-func (e *Engine) AnalyzeWith(ctx context.Context, data []byte, opts AnalyzeOptions) (Analysis, error) {
-	sensitivity := opts.Sensitivity
-	if math.IsNaN(sensitivity) || math.IsInf(sensitivity, 0) {
-		return Analysis{}, ErrInvalidSensitivity
-	}
-	if sensitivity == 0 {
-		sensitivity = 1
-	}
-	if sensitivity < 0.1 || sensitivity > 10 {
-		return Analysis{}, ErrInvalidSensitivity
-	}
-	if err := ctx.Err(); err != nil {
-		return Analysis{}, err
-	}
-	start := time.Now()
-	img, err := decodeImage(data, e.opts.Limits)
-	if err != nil {
-		return Analysis{}, err
-	}
-
-	type runResult struct {
-		ok     bool
-		scores map[string]float32
-		dets   []Detection
-	}
-	results := make([]runResult, len(e.entries))
-	g, gctx := errgroup.WithContext(ctx)
-	for i, entry := range e.entries {
-		g.Go(func() error {
-			if entry.classifier != nil {
-				scores, err := entry.classifier.run(gctx, img)
-				if err != nil {
-					return e.runError(ctx, gctx, entry, err)
-				}
-				results[i].scores = scores
-				results[i].ok = true
-				return nil
-			}
-			if entry.detector != nil {
-				found, err := entry.detector.run(gctx, img)
-				if err != nil {
-					return e.runError(ctx, gctx, entry, err)
-				}
-				results[i].dets = found
-				results[i].ok = true
-			}
-			return nil
-		})
-	}
-	if err := g.Wait(); err != nil {
-		return Analysis{}, err
-	}
-	if err := ctx.Err(); err != nil {
-		return Analysis{}, err
-	}
-
-	var outputs []ModelOutput
-	for i, entry := range slices.Backward(e.entries) {
-		if entry.classifier == nil || !results[i].ok {
-			continue
-		}
-		outputs = append(outputs, ModelOutput{
-			ID:     entry.model.ID,
-			Kind:   entry.model.Kind,
-			Role:   entry.model.Role,
-			Scores: results[i].scores,
-		})
-	}
-	var dets []Detection
-	for i := range e.entries {
-		if !results[i].ok {
-			continue
-		}
-		dets = append(dets, results[i].dets...)
-	}
-
-	analysis := CombineWith(e.profile, outputs, dets, e.rules, sensitivity)
-	analysis.Models = make([]ModelInfo, 0, len(e.entries))
-	for _, entry := range e.entries {
-		analysis.Models = append(analysis.Models, ModelInfo{
-			ID:     entry.model.ID,
-			Kind:   entry.model.Kind,
-			SHA256: entry.model.SHA256,
-		})
-	}
-	analysis.ElapsedMs = time.Since(start).Milliseconds()
-	return analysis, nil
 }
 
 func (e *Engine) runError(parent, gctx context.Context, entry modelEntry, err error) error {

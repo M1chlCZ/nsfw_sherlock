@@ -44,6 +44,7 @@ type videoSummary struct {
 	FramesAnalyzed   int     `json:"framesAnalyzed"`
 	ExplicitFrames   int     `json:"explicitFrames"`
 	SuggestiveFrames int     `json:"suggestiveFrames"`
+	EarlyExit        bool    `json:"earlyExit,omitempty"`
 	ElapsedMs        int64   `json:"elapsedMs"`
 }
 
@@ -73,6 +74,7 @@ func (h *handlers) videoCheck(c fiber.Ctx) error {
 	if !ok {
 		return utils.ReportError(c, sensitivityMessage, fiber.StatusBadRequest)
 	}
+	policy := c.FormValue("policy")
 	name, err := saveUpload(c, file)
 	if err != nil {
 		return utils.ReportError(c, "the upload could not be stored", fiber.StatusBadRequest)
@@ -84,7 +86,7 @@ func (h *handlers) videoCheck(c fiber.Ctx) error {
 	if err != nil {
 		return utils.ReportError(c, err.Error(), videoExtractStatus(err))
 	}
-	response, err := h.analyzeFrames(ctx, frames, sensitivity)
+	response, err := h.analyzeFrames(ctx, frames, sensitivity, policy)
 	if err != nil {
 		return utils.ReportError(c, err.Error(), analyzeErrorStatus(err))
 	}
@@ -104,13 +106,14 @@ func (h *handlers) picUpload(c fiber.Ctx) error {
 	if !ok {
 		return utils.ReportError(c, sensitivityMessage, fiber.StatusBadRequest)
 	}
-	key := cacheKey("/pic/check", sensitivity, data)
+	policy := c.Query("policy")
+	key := cacheKey("/pic/check", sensitivity, policy, data)
 	if h.cache != nil {
 		if body, hit := h.cache.get(key); hit {
 			return sendCachedJSON(c, body)
 		}
 	}
-	analysis, err := h.analyzeData(c.Context(), data, sensitivity)
+	analysis, err := h.analyzeData(c.Context(), data, sensitivity, policy)
 	if err != nil {
 		return utils.ReportError(c, err.Error(), analyzeErrorStatus(err))
 	}
@@ -131,29 +134,44 @@ func (h *handlers) analyzeFrames(
 	ctx context.Context,
 	frames []video.Frame,
 	sensitivity float64,
+	policy string,
 ) (videoResponse, error) {
 	start := time.Now()
-	results := make([]videoFrame, len(frames))
-	group, groupCtx := errgroup.WithContext(ctx)
-	group.SetLimit(videoFrameConcurrency)
-	for index, frame := range frames {
-		group.Go(func() error {
-			analysis, err := h.analyzeData(groupCtx, frame.Data, sensitivity)
-			if err != nil {
-				return err
+	results := make([]videoFrame, 0, len(frames))
+	earlyExit := false
+	for startIndex := 0; startIndex < len(frames) && !earlyExit; startIndex += videoFrameConcurrency {
+		end := min(startIndex+videoFrameConcurrency, len(frames))
+		batch := frames[startIndex:end]
+		batchResults := make([]videoFrame, len(batch))
+		group, groupCtx := errgroup.WithContext(ctx)
+		group.SetLimit(videoFrameConcurrency)
+		for index, frame := range batch {
+			group.Go(func() error {
+				analysis, err := h.analyzeData(groupCtx, frame.Data, sensitivity, policy)
+				if err != nil {
+					return err
+				}
+				h.metrics.observeVerdict(analysis.Verdict)
+				batchResults[index] = videoFrame{Index: frame.Index, TimeMs: frame.TimeMs, Analysis: analysis}
+				return nil
+			})
+		}
+		if err := group.Wait(); err != nil {
+			return videoResponse{}, err
+		}
+		for _, result := range batchResults {
+			results = append(results, result)
+			if result.Analysis.Verdict == engine.VerdictExplicit {
+				earlyExit = true
 			}
-			h.metrics.observeVerdict(analysis.Verdict)
-			results[index] = videoFrame{Index: frame.Index, TimeMs: frame.TimeMs, Analysis: analysis}
-			return nil
-		})
+		}
 	}
-	if err := group.Wait(); err != nil {
-		return videoResponse{}, err
-	}
+	summary := summarizeVideo(results, time.Since(start))
+	summary.EarlyExit = earlyExit
 	return videoResponse{
 		Status:  "ok",
 		Message: successMessage,
-		Summary: summarizeVideo(results, time.Since(start)),
+		Summary: summary,
 		Frames:  results,
 	}, nil
 }

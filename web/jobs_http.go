@@ -96,6 +96,7 @@ func (h *handlers) submitVideoJob(c fiber.Ctx) error {
 	if !ok {
 		return utils.ReportError(c, sensitivityMessage, fiber.StatusBadRequest)
 	}
+	policy := c.FormValue("policy")
 	callback, ok := h.callbackTarget(c, c.FormValue("callbackUrl"))
 	if !ok {
 		return nil
@@ -111,7 +112,7 @@ func (h *handlers) submitVideoJob(c fiber.Ctx) error {
 		if err != nil {
 			return nil, err
 		}
-		return h.analyzeFrames(ctx, frames, sensitivity)
+		return h.analyzeFrames(ctx, frames, sensitivity, policy)
 	}, func() { _ = os.Remove(name) })
 	if err != nil {
 		_ = os.Remove(name)

@@ -81,6 +81,8 @@ func serve(cfg config.Config, log *slog.Logger) error {
 		PoolSize:      cfg.SessionPoolSize,
 		AllowDegraded: cfg.AllowDegraded,
 		Limits:        engine.Limits{MaxBytes: cfg.MaxImageBytes, MaxPixels: cfg.MaxImagePixels},
+		PoliciesFile:  cfg.PoliciesFile,
+		DefaultPolicy: cfg.Policy,
 		Log:           log,
 	})
 	if err != nil {

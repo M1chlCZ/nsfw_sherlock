@@ -24,6 +24,7 @@ type annotateRequest struct {
 	URL         string  `json:"url"`
 	Filename    string  `json:"filename"`
 	Sensitivity float64 `json:"sensitivity"`
+	Policy      string  `json:"policy"`
 	MaxWidth    int     `json:"maxWidth"`
 	Format      string  `json:"format"`
 }
@@ -50,11 +51,11 @@ func (h *handlers) picAnnotate(c fiber.Ctx) error {
 	if err != nil {
 		return utils.ReportError(c, err.Error(), fiber.StatusBadRequest)
 	}
-	analysis, err := h.analyzeData(c.Context(), data, req.Sensitivity)
+	analysis, err := h.analyzeData(c.Context(), data, req.Sensitivity, req.Policy)
 	if err != nil {
 		return utils.ReportError(c, err.Error(), analyzeErrorStatus(err))
 	}
-	source, err := engine.DecodeImage(data, engine.Limits{
+	source, err := engine.DecodeFrame(data, analysis.Frame, engine.Limits{
 		MaxBytes:  h.maxImageBytes,
 		MaxPixels: h.maxImagePixels,
 	})
@@ -77,6 +78,7 @@ func (h *handlers) picAnnotate(c fiber.Ctx) error {
 		score = analysis.Reasons[0].Score
 	}
 	c.Set("X-NSFW-Verdict", analysis.Verdict)
+	c.Set("X-NSFW-Policy", analysis.Policy)
 	c.Set("X-NSFW-Score", strconv.FormatFloat(float64(score), 'f', 3, 32))
 	c.Set("X-NSFW-Detections", strconv.Itoa(len(analysis.Detections)))
 	return c.Send(encoded)

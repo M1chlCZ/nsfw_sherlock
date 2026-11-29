@@ -58,6 +58,7 @@ func run() int {
 	sessionPool := flag.Int("session-pool", cfg.SessionPoolSize, "ONNX sessions to create per model")
 	jsonOut := flag.Bool("json", false, "print only the JSON summary")
 	limit := flag.Int("limit", 0, "maximum images per class, 0 for all")
+	policy := flag.String("policy", "", "decision policy (default from the engine)")
 	ortLib := flag.String("ort", cfg.ORTLib, "path to the ONNX Runtime shared library")
 	flag.Parse()
 
@@ -91,11 +92,13 @@ func run() int {
 		return 1
 	}
 	eng, err := engine.NewEngine(loaded, engine.Options{
-		Profile:   *profile,
-		ModelsDir: *models,
-		PoolSize:  *sessionPool,
-		Provider:  cfg.ORTProvider,
-		DeviceID:  cfg.ORTDeviceID,
+		PoliciesFile:  cfg.PoliciesFile,
+		DefaultPolicy: cfg.Policy,
+		Profile:       *profile,
+		ModelsDir:     *models,
+		PoolSize:      *sessionPool,
+		Provider:      cfg.ORTProvider,
+		DeviceID:      cfg.ORTDeviceID,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -107,7 +110,7 @@ func run() int {
 		}
 	}()
 
-	result, latencies, err := evaluate(eng, samples, *jsonOut)
+	result, latencies, err := evaluate(eng, samples, *policy, *jsonOut)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -160,7 +163,7 @@ func run() int {
 	return 0
 }
 
-func evaluate(eng *engine.Engine, samples []sample, jsonOut bool) (summary, []float64, error) {
+func evaluate(eng *engine.Engine, samples []sample, policy string, jsonOut bool) (summary, []float64, error) {
 	var result summary
 	latencies := make([]float64, 0, len(samples))
 	for _, s := range samples {
@@ -171,7 +174,7 @@ func evaluate(eng *engine.Engine, samples []sample, jsonOut bool) (summary, []fl
 			continue
 		}
 		start := time.Now()
-		analysis, err := eng.Analyze(context.Background(), data)
+		analysis, err := eng.AnalyzeWith(context.Background(), data, engine.AnalyzeOptions{Policy: policy})
 		elapsed := time.Since(start)
 		if err != nil {
 			if errors.Is(err, engine.ErrUnsupportedImage) || errors.Is(err, engine.ErrImageTooLarge) {

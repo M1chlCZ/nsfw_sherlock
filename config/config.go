@@ -15,6 +15,8 @@ const (
 	envManifest        = "MANIFEST"
 	envORTLib          = "ORT_LIB"
 	envProfile         = "NSFW_PROFILE"
+	envPolicy          = "NSFW_POLICY"
+	envPoliciesFile    = "POLICIES_FILE"
 	envAllowDegraded   = "NSFW_ALLOW_DEGRADED"
 	envOCR             = "OCR_ENABLED"
 	envBadWordsFile    = "BAD_WORDS_FILE"
@@ -25,6 +27,7 @@ const (
 	envBatchMaxImages  = "BATCH_MAX_IMAGES"
 	envCacheEntries    = "CACHE_ENTRIES"
 	envFFmpegPath      = "FFMPEG_PATH"
+	envFFprobePath     = "FFPROBE_PATH"
 	envVideoSampleFPS  = "VIDEO_SAMPLE_FPS"
 	envVideoMaxFrames  = "VIDEO_MAX_FRAMES"
 	envVideoMaxBytes   = "VIDEO_MAX_BYTES"
@@ -88,6 +91,8 @@ type Config struct {
 	ORTDeviceID     int
 	ORTLib          string
 	Profile         string
+	Policy          string
+	PoliciesFile    string
 	AllowDegraded   bool
 	OCR             bool
 	BadWordsFile    string
@@ -107,6 +112,7 @@ type Config struct {
 	WebhookRetries  int
 	WebhookPrivate  bool
 	FFmpegPath      string
+	FFprobePath     string
 	VideoSampleFPS  float64
 	VideoMaxFrames  int
 	VideoMaxBytes   int64
@@ -178,6 +184,8 @@ func Load(getenv func(string) string) (Config, error) {
 	} else if rawProfile != "" {
 		return Config{}, fmt.Errorf("config: %s: value %q must not be blank", envProfile, rawProfile)
 	}
+	cfg.Policy = stringFromEnv(getenv, envPolicy, cfg.Policy)
+	cfg.PoliciesFile = stringFromEnv(getenv, envPoliciesFile, cfg.PoliciesFile)
 
 	if cfg.AllowDegraded, err = boolFromEnv(getenv, envAllowDegraded, cfg.AllowDegraded); err != nil {
 		return Config{}, err
@@ -275,6 +283,7 @@ func (cfg *Config) loadLimits(getenv func(string) string) error {
 		)
 	}
 	cfg.FFmpegPath = stringFromEnv(getenv, envFFmpegPath, cfg.FFmpegPath)
+	cfg.FFprobePath = stringFromEnv(getenv, envFFprobePath, cfg.FFprobePath)
 	if cfg.VideoSampleFPS, err = floatFromEnv(getenv, envVideoSampleFPS, cfg.VideoSampleFPS); err != nil {
 		return err
 	}

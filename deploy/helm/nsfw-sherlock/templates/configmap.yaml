@@ -8,3 +8,6 @@ data:
   {{- range $key, $value := .Values.config }}
   {{ $key }}: {{ $value | quote }}
   {{- end }}
+  {{- if .Values.policies }}
+  POLICIES_FILE: /etc/nsfw-sherlock/policies.json
+  {{- end }}

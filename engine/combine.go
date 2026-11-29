@@ -82,20 +82,36 @@ type Analysis struct {
 	Anime      *ClassifierOutput `json:"anime,omitempty"`
 	Detections []Detection       `json:"detections"`
 	Reasons    []Reason          `json:"reasons,omitempty"`
+	Policy     string            `json:"policy,omitempty"`
+	Frames     int               `json:"frames,omitempty"`
+	Frame      int               `json:"frame,omitempty"`
 	Models     []ModelInfo       `json:"models,omitempty"`
 	ElapsedMs  int64             `json:"elapsedMs"`
 
 	explicitDetection bool
 	sensitivity       float64
+	thresholds        Thresholds
 }
 
-// Combine reduces per-model scores and detector boxes to the legacy five-label set, a verdict, and the scalar /pic/analyze fields.
+// Combine reduces per-model scores and detector boxes to the legacy five-label
+// set, a verdict, and the scalar /pic/analyze fields. It uses the balanced policy.
 func Combine(profile string, outputs []ModelOutput, dets []Detection, rules DetectionRules) Analysis {
 	return CombineWith(profile, outputs, dets, rules, 1)
 }
 
-// CombineWith is Combine with a sensitivity override: higher values flag more images.
+// CombineWith is Combine with a sensitivity override and the balanced policy.
 func CombineWith(
+	profile string,
+	outputs []ModelOutput,
+	dets []Detection,
+	rules DetectionRules,
+	sensitivity float64,
+) Analysis {
+	return combineWithPolicy(defaultPolicy(), profile, outputs, dets, rules, sensitivity)
+}
+
+func combineWithPolicy(
+	policy Policy,
 	profile string,
 	outputs []ModelOutput,
 	dets []Detection,
@@ -106,44 +122,9 @@ func CombineWith(
 		sensitivity = 1
 	}
 	scale := float32(sensitivity)
-	var labels Labels
-	var photo, anime *ClassifierOutput
-	var animeR15 float32
-
-	if profile == "compat" {
-		for i := range outputs {
-			out := &outputs[i]
-			if out.Role != RoleCompat {
-				continue
-			}
-			scores := copyScores(out.Scores)
-			labels = Labels{
-				Drawings: scores["drawings"],
-				Hentai:   scores["hentai"],
-				Neutral:  scores["neutral"],
-				Porn:     scores["porn"],
-				Sexy:     scores["sexy"],
-			}
-		}
-	} else {
-		for i := range outputs {
-			out := &outputs[i]
-			switch out.Role {
-			case RolePhoto:
-				scores := copyScores(out.Scores)
-				labels.Neutral = firstScore(scores, "neutral", "sfw", "normal")
-				labels.Porn = firstScore(scores, "high", "nsfw", "porn")
-				labels.Sexy = sexyFromPhoto(scores)
-				photo = &ClassifierOutput{Model: out.ID, Scores: scores}
-			case RoleAnime:
-				scores := copyScores(out.Scores)
-				labels.Drawings = scores["safe"]
-				labels.Hentai = scores["r18"]
-				animeR15 = scores["r15"]
-				anime = &ClassifierOutput{Model: out.ID, Scores: scores}
-			}
-		}
-	}
+	thresholds := policy.Thresholds
+	rules = policy.rules(rules)
+	labels, photo, anime, animeR15 := labelsForProfile(profile, outputs)
 
 	explicit := stringSet(rules.Explicit)
 	suggestive := stringSet(rules.Suggestive)
@@ -169,29 +150,84 @@ func CombineWith(
 
 	verdict := VerdictSFW
 	switch {
-	case labels.Porn >= ThresholdPornExplicit/scale ||
-		labels.Hentai >= ThresholdHentaiExplicit/scale ||
-		detExplicit >= ThresholdDetectionExplicit/scale:
+	case labels.Porn >= thresholds.PornExplicit/scale ||
+		labels.Hentai >= thresholds.HentaiExplicit/scale ||
+		detExplicit >= thresholds.DetectionExplicit/scale:
 		verdict = VerdictExplicit
-	case labels.Sexy >= ThresholdSexySuggestive/scale ||
-		animeR15 >= ThresholdAnimeR15Suggestive/scale ||
-		detSuggestive >= ThresholdDetectionSuggestive/scale:
+	case labels.Sexy >= thresholds.SexySuggestive/scale ||
+		animeR15 >= thresholds.AnimeR15Suggestive/scale ||
+		detSuggestive >= thresholds.DetectionSuggestive/scale:
 		verdict = VerdictSuggestive
 	}
 
 	nsfw := max(labels.Porn, labels.Hentai, detExplicit)
 
 	return Analysis{
-		Verdict:           verdict,
-		NSFW:              nsfw,
-		Labels:            labels,
-		Photo:             photo,
-		Anime:             anime,
-		Detections:        detections,
-		Reasons:           verdictReasons(verdict, labels, animeR15, detections, explicit, suggestive, scale),
-		explicitDetection: detExplicit >= ThresholdDetectionExplicit/scale,
+		Verdict:    verdict,
+		NSFW:       nsfw,
+		Labels:     labels,
+		Photo:      photo,
+		Anime:      anime,
+		Detections: detections,
+		Reasons: verdictReasons(
+			verdict,
+			labels,
+			animeR15,
+			detections,
+			explicit,
+			suggestive,
+			scale,
+			thresholds,
+		),
+		Policy:            policy.Name,
+		explicitDetection: detExplicit >= thresholds.DetectionExplicit/scale,
 		sensitivity:       sensitivity,
+		thresholds:        thresholds,
 	}
+}
+
+func labelsForProfile(
+	profile string,
+	outputs []ModelOutput,
+) (Labels, *ClassifierOutput, *ClassifierOutput, float32) {
+	var labels Labels
+	var photo, anime *ClassifierOutput
+	var animeR15 float32
+	if profile == "compat" {
+		for i := range outputs {
+			out := &outputs[i]
+			if out.Role != RoleCompat {
+				continue
+			}
+			scores := copyScores(out.Scores)
+			labels = Labels{
+				Drawings: scores["drawings"],
+				Hentai:   scores["hentai"],
+				Neutral:  scores["neutral"],
+				Porn:     scores["porn"],
+				Sexy:     scores["sexy"],
+			}
+		}
+		return labels, nil, nil, 0
+	}
+	for i := range outputs {
+		out := &outputs[i]
+		switch out.Role {
+		case RolePhoto:
+			scores := copyScores(out.Scores)
+			labels.Neutral = firstScore(scores, "neutral", "sfw", "normal")
+			labels.Porn = firstScore(scores, "high", "nsfw", "porn")
+			labels.Sexy = sexyFromPhoto(scores)
+			photo = &ClassifierOutput{Model: out.ID, Scores: scores}
+		case RoleAnime:
+			scores := copyScores(out.Scores)
+			labels.Drawings = scores["safe"]
+			labels.Hentai = scores["r18"]
+			animeR15 = scores["r15"]
+			anime = &ClassifierOutput{Model: out.ID, Scores: scores}
+		}
+	}
+	return labels, photo, anime, animeR15
 }
 
 const maxReasons = 8
@@ -203,19 +239,27 @@ func verdictReasons(
 	detections []Detection,
 	explicit, suggestive map[string]struct{},
 	scale float32,
+	thresholds Thresholds,
 ) []Reason {
 	if verdict == VerdictSFW {
 		return nil
 	}
 	var reasons []Reason
 	if verdict == VerdictExplicit {
-		reasons = appendLabelReason(reasons, RuleLabel, "porn", labels.Porn, ThresholdPornExplicit/scale, verdict)
-		reasons = appendLabelReason(reasons, RuleLabel, "hentai", labels.Hentai, ThresholdHentaiExplicit/scale, verdict)
-		reasons = appendDetectionReasons(reasons, detections, explicit, ThresholdDetectionExplicit/scale, verdict)
+		reasons = appendLabelReason(reasons, RuleLabel, "porn", labels.Porn, thresholds.PornExplicit/scale, verdict)
+		reasons = appendLabelReason(
+			reasons,
+			RuleLabel,
+			"hentai",
+			labels.Hentai,
+			thresholds.HentaiExplicit/scale,
+			verdict,
+		)
+		reasons = appendDetectionReasons(reasons, detections, explicit, thresholds.DetectionExplicit/scale, verdict)
 	} else {
-		reasons = appendLabelReason(reasons, RuleLabel, "sexy", labels.Sexy, ThresholdSexySuggestive/scale, verdict)
-		reasons = appendLabelReason(reasons, RuleAnime, "r15", animeR15, ThresholdAnimeR15Suggestive/scale, verdict)
-		reasons = appendDetectionReasons(reasons, detections, suggestive, ThresholdDetectionSuggestive/scale, verdict)
+		reasons = appendLabelReason(reasons, RuleLabel, "sexy", labels.Sexy, thresholds.SexySuggestive/scale, verdict)
+		reasons = appendLabelReason(reasons, RuleAnime, "r15", animeR15, thresholds.AnimeR15Suggestive/scale, verdict)
+		reasons = appendDetectionReasons(reasons, detections, suggestive, thresholds.DetectionSuggestive/scale, verdict)
 	}
 	sort.SliceStable(reasons, func(i, j int) bool {
 		if reasons[i].Score != reasons[j].Score {
@@ -283,8 +327,12 @@ func appendDetectionReasons(
 // LegacyNSFW reproduces the legacy /pic/check boolean: the original Labels.NSFW thresholds, an explicit hentai label, or an explicit-class detection at the explicit threshold.
 func (a Analysis) LegacyNSFW() bool {
 	scale := float32(a.sensitivityOrOne())
+	thresholds := a.thresholds
+	if thresholds == (Thresholds{}) {
+		thresholds = defaultThresholds()
+	}
 	return a.Labels.nsfwScaled(scale) ||
-		a.Labels.Hentai >= ThresholdHentaiExplicit/scale ||
+		a.Labels.Hentai >= thresholds.HentaiExplicit/scale ||
 		a.explicitDetection
 }
 

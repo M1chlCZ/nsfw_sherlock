@@ -64,9 +64,20 @@ podDisruptionBudget:
   enabled: false
   minAvailable: 1
 
+# Extra decision policies. They are rendered into a ConfigMap and loaded with
+# POLICIES_FILE. Example:
+# policies:
+#   fashion:
+#     porn_explicit: 0.75
+#     sexy_suggestive: 0.9
+#     ignored_classes: ["BELLY_EXPOSED"]
+policies: {}
+
+# NSFW_PROFILE is set by the image: balanced for the full and slim images,
+# commercial for the commercial image. Override it here to change profile.
 config:
   APP_ENV: web
-  NSFW_PROFILE: balanced
+  NSFW_POLICY: balanced
   ORT_PROVIDER: cpu
   OCR_ENABLED: "true"
   LOG_FORMAT: json
@@ -97,6 +108,9 @@ webhook:
   secret: ""
   existingSecret: ""
 
+# For the commercial image, set image.tag to v1.6.0-commercial. The image
+# default profile is commercial and needs no override.
+#
 # For a GPU node, set config.ORT_PROVIDER=cuda and add the device to the
 # limits yourself:
 #

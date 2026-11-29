@@ -298,3 +298,38 @@ func TestSummarizeVideoDefaultsToSFW(t *testing.T) {
 		t.Fatalf("summary = %+v", summary)
 	}
 }
+
+func TestVideoCheckStopsAfterExplicitFrame(t *testing.T) {
+	analyzer := frameAnalyzer()
+	extractor := &fakeExtractor{frames: []video.Frame{
+		{Index: 1, TimeMs: 0, Data: []byte("explicit")},
+		{Index: 2, TimeMs: 500, Data: []byte("sfw")},
+		{Index: 3, TimeMs: 1000, Data: []byte("sfw")},
+		{Index: 4, TimeMs: 1500, Data: []byte("sfw")},
+		{Index: 5, TimeMs: 2000, Data: []byte("sfw")},
+		{Index: 6, TimeMs: 2500, Data: []byte("sfw")},
+	}}
+	app := videoApp(analyzer, extractor)
+	status, body, err := send(app, multipartVideoRequest(t, []byte("video-bytes"), nil, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body: %s", status, body)
+	}
+	fields := decodeJSON(t, body)
+	summary, _ := fields["summary"].(map[string]any)
+	if summary["earlyExit"] != true {
+		t.Errorf("earlyExit = %v, want true", summary["earlyExit"])
+	}
+	if summary["framesAnalyzed"] != float64(videoFrameConcurrency) {
+		t.Errorf("framesAnalyzed = %v, want %d", summary["framesAnalyzed"], videoFrameConcurrency)
+	}
+	frames, _ := fields["frames"].([]any)
+	if len(frames) != videoFrameConcurrency {
+		t.Errorf("frames = %d, want %d", len(frames), videoFrameConcurrency)
+	}
+	if calls, _, _ := analyzer.snapshot(); calls != videoFrameConcurrency {
+		t.Errorf("analyzer calls = %d, want %d", calls, videoFrameConcurrency)
+	}
+}
