@@ -1,0 +1,216 @@
+"""Client tests against an in-memory HTTP transport."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+
+from nsfw_sherlock import Client, ErrorResult, NSFWSherlockError, RateLimitError
+
+
+def make_client(handler, **kwargs) -> Client:
+    return Client("http://test", transport=httpx.MockTransport(handler), **kwargs)
+
+
+def test_check_sends_a_url_and_the_api_key() -> None:
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["method"] = request.method
+        seen["path"] = request.url.path
+        seen["key"] = request.headers.get("X-API-Key")
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={"status": "ok", "message": "success", "nsfwPic": True, "nsfwText": False},
+        )
+
+    with make_client(handler, api_key="secret") as client:
+        result = client.check("https://example.com/a.jpg", sensitivity=1.5, policy="strict")
+
+    assert result.nsfw_pic is True and result.nsfw_text is False
+    assert seen == {
+        "method": "POST",
+        "path": "/pic/check",
+        "key": "secret",
+        "body": {
+            "url": "https://example.com/a.jpg",
+            "sensitivity": 1.5,
+            "policy": "strict",
+        },
+    }
+
+
+def test_analyze_parses_reasons_and_labels(tmp_path: Path) -> None:
+    image = tmp_path / "photo.jpg"
+    image.write_bytes(b"image-bytes")
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "status": "ok",
+                "message": "success",
+                "verdict": "explicit",
+                "nsfw": 0.91,
+                "policy": "strict",
+                "frames": 2,
+                "frame": 2,
+                "labels": {
+                    "drawings": 0.0,
+                    "hentai": 0.0,
+                    "neutral": 0.1,
+                    "porn": 0.91,
+                    "sexy": 0.2,
+                },
+                "detections": [
+                    {"label": "EXPOSED", "score": 0.9, "box": {"x": 1, "y": 2, "w": 3, "h": 4}}
+                ],
+                "reasons": [
+                    {
+                        "rule": "label",
+                        "label": "porn",
+                        "score": 0.91,
+                        "threshold": 0.5,
+                        "verdict": "explicit",
+                    }
+                ],
+                "elapsedMs": 42,
+            },
+        )
+
+    with make_client(handler) as client:
+        analysis = client.analyze(image, policy="strict")
+
+    assert analysis.verdict == "explicit"
+    assert analysis.policy == "strict"
+    assert analysis.frames == 2 and analysis.frame == 2
+    assert analysis.labels.porn == pytest.approx(0.91)
+    assert analysis.detections[0].box.w == 3
+    assert analysis.reasons[0].threshold == 0.5
+    assert seen["body"]["filename"] == "photo.jpg"
+    assert seen["body"]["base64"]
+
+
+def test_annotate_returns_bytes_and_accepts_options() -> None:
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(
+            200, content=b"\x89PNG\r\n\x1a\n", headers={"Content-Type": "image/png"}
+        )
+
+    with make_client(handler) as client:
+        data = client.annotate(b"image", max_width=640, image_format="jpeg")
+
+    assert data.startswith(b"\x89PNG")
+    assert seen["body"]["maxWidth"] == 640
+    assert seen["body"]["format"] == "jpeg"
+
+
+def test_batch_returns_results_and_errors() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        assert len(body["images"]) == 2
+        return httpx.Response(
+            200,
+            json={
+                "status": "ok",
+                "message": "success",
+                "results": [
+                    {"status": "ok", "message": "success", "nsfwPic": False, "nsfwText": False},
+                    {"status": "FAIL", "hasError": True, "errorMessage": "bad image"},
+                ],
+            },
+        )
+
+    with make_client(handler) as client:
+        results = client.batch([b"one", "https://example.com/two.jpg"], policy="lenient")
+
+    assert results[0].nsfw_pic is False  # type: ignore[union-attr]
+    assert isinstance(results[1], ErrorResult)
+    assert results[1].message == "bad image"
+
+
+def test_errors_and_retries() -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return httpx.Response(
+                429, headers={"Retry-After": "0"}, json={"errorMessage": "slow down"}
+            )
+        return httpx.Response(
+            200, json={"status": "ok", "message": "success", "nsfwPic": False, "nsfwText": False}
+        )
+
+    with make_client(handler, retries=1) as client:
+        assert client.check(b"image").nsfw_pic is False
+    assert calls == 2
+
+    def bad_handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400, json={"errorMessage": "bad request", "status": "FAIL", "hasError": True}
+        )
+
+    with make_client(bad_handler) as client, pytest.raises(NSFWSherlockError) as raised:
+        client.check(b"image")
+    assert raised.value.status_code == 400
+    assert "bad request" in str(raised.value)
+
+    with (
+        make_client(
+            lambda _: httpx.Response(429, json={"errorMessage": "rate limited"}), retries=0
+        ) as client,
+        pytest.raises(RateLimitError),
+    ):
+        client.check(b"image")
+
+
+def test_jobs() -> None:
+    job = {
+        "id": "job-1",
+        "kind": "batch",
+        "state": "queued",
+        "createdAt": "2026-11-29T12:00:00Z",
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(202, json={"status": "ok", "message": "success", "job": job})
+        if request.method == "DELETE":
+            return httpx.Response(200, json={"status": "ok", "message": "success"})
+        if request.url.path == "/jobs":
+            return httpx.Response(
+                200,
+                json={"status": "ok", "message": "success", "jobs": [job], "counts": {"queued": 1}},
+            )
+        return httpx.Response(
+            200, json={"status": "ok", "message": "success", "job": {**job, "state": "done"}}
+        )
+
+    with make_client(handler) as client:
+        created = client.submit_batch([b"image"])
+        assert created.id == "job-1"
+        fetched = client.get_job("job-1")
+        assert fetched.state == "done"
+        listing = client.list_jobs(state="queued", limit=10)
+        assert listing.counts["queued"] == 1
+        assert client.cancel_job("job-1")["status"] == "ok"
+
+
+def test_openapi_contract() -> None:
+    spec_path = Path(__file__).resolve().parents[3] / "web" / "openapi.json"
+    spec = json.loads(spec_path.read_text())
+    assert spec["openapi"] == "3.1.0"
+    for path in ("/pic/check", "/pic/analyze", "/pic/annotate", "/jobs", "/openapi.json"):
+        assert path in spec["paths"]
+    assert "policy" in spec["components"]["schemas"]["PicRequest"]["properties"]
