@@ -8,6 +8,7 @@ FORCE=0
 ORT_ONLY=0
 ORT_VERSION="1.31.1"
 ORT_SHA256=""
+PROFILE="${PROFILE:-}"
 LIB_DIR="lib"
 
 PARTIAL=""
@@ -33,10 +34,12 @@ Options:
   --ort-version VER  ONNX Runtime version to download (default: 1.31.1)
   --ort-sha256 HEX   SHA-256 of the ONNX Runtime wheel; overrides the
                      pinned digest
+  --profile NAME     download only the models in this manifest profile
   --help             print this help and exit
 
 Environment:
   MODELS_DIR         default value for --dir
+  PROFILE            default value for --profile
   ORT_LIB            path to an ONNX Runtime shared library. When set, the
                      engine loads that library instead of lib/libonnxruntime.*;
                      this script never writes ORT_LIB. Use --ort-only to
@@ -186,13 +189,14 @@ fetch_models() {
     fail "manifest not found: $MANIFEST (pass --manifest PATH)"
   fi
 
-  if ! records="$(python3 - "$MANIFEST" <<'PY'
+  if ! records="$(python3 - "$MANIFEST" "$PROFILE" <<'PY'
 import json
 import os
 import sys
 from urllib.parse import urlsplit
 
 path = sys.argv[1]
+profile = sys.argv[2] if len(sys.argv) > 2 else ""
 allow_local = os.environ.get("FETCH_MODELS_ALLOW_LOCAL_URLS") == "1"
 
 
@@ -209,6 +213,16 @@ except (OSError, ValueError) as err:
 models = manifest.get("models")
 if not isinstance(models, list):
     die("missing models list")
+
+if profile:
+    profiles = manifest.get("profiles")
+    if not isinstance(profiles, dict) or profile not in profiles:
+        die(f"unknown profile {profile!r}")
+    wanted = profiles[profile].get("models") if isinstance(profiles[profile], dict) else None
+    if not isinstance(wanted, list) or not wanted:
+        die(f"profile {profile!r} has no models")
+    wanted_set = set(wanted)
+    models = [model for model in models if isinstance(model, dict) and model.get("id") in wanted_set]
 
 rows = []
 seen = set()
@@ -470,6 +484,14 @@ while [ $# -gt 0 ]; do
         exit 2
       fi
       MODELS_DIR_ARG="$2"
+      shift 2
+      ;;
+    --profile)
+      if [ $# -lt 2 ] || [ -z "$2" ]; then
+        printf 'fetch-models: error: --profile requires a value\n' >&2
+        exit 2
+      fi
+      PROFILE="$2"
       shift 2
       ;;
     --ort-version)

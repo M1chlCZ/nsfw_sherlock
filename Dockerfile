@@ -2,6 +2,7 @@ ARG RUNTIME_IMAGE=debian:bookworm-slim
 FROM --platform=$BUILDPLATFORM python:3.15-slim AS models
 
 ARG MODELS_BASE_URL=""
+ARG PROFILE=all
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends bash ca-certificates curl \
@@ -13,12 +14,21 @@ COPY models/manifest.json /models/manifest.json
 
 RUN if [ -n "$MODELS_BASE_URL" ]; then \
       curl -fsSL -o /models/freepik-eva02-448.onnx "$MODELS_BASE_URL/freepik-eva02-448.onnx" \
-      && curl -fsSL -o /models/nsfw-vit5-224.onnx "$MODELS_BASE_URL/nsfw-vit5-224.onnx"; \
+      && if [ "$PROFILE" = "all" ] || [ "$PROFILE" = "compat" ]; then \
+           curl -fsSL -o /models/nsfw-vit5-224.onnx "$MODELS_BASE_URL/nsfw-vit5-224.onnx"; \
+         fi; \
     else \
       pip install --no-cache-dir -r scripts/requirements-export.txt \
       && python scripts/export-models.py --out /models; \
     fi \
-    && bash scripts/fetch-models.sh --dir /models --manifest /models/manifest.json
+    && if [ "$PROFILE" = "all" ]; then \
+         bash scripts/fetch-models.sh --dir /models --manifest /models/manifest.json; \
+       else \
+         bash scripts/fetch-models.sh --dir /models --manifest /models/manifest.json --profile "$PROFILE"; \
+       fi \
+    && if [ "$PROFILE" != "all" ]; then \
+         python3 -c 'import json,os,sys; profile=sys.argv[1]; directory=sys.argv[2]; manifest=json.load(open(sys.argv[3])); wanted=set(manifest["profiles"][profile]["models"]); files={model["file"] for model in manifest["models"] if model["id"] in wanted}; [os.remove(os.path.join(directory,name)) for name in os.listdir(directory) if name.endswith(".onnx") and name not in files]' "$PROFILE" /models /models/manifest.json; \
+       fi
 
 FROM golang:1.27.4-bookworm AS builder
 
@@ -39,6 +49,7 @@ FROM ${RUNTIME_IMAGE} AS runtime
 ARG TARGETARCH
 ARG ORT_VARIANT=cpu
 ARG ORT_PROVIDER=cpu
+ARG DEFAULT_PROFILE=balanced
 ARG ORT_VERSION=1.31.1
 ARG ORT_WHEEL_AMD64=https://files.pythonhosted.org/packages/eb/27/c6a823bac55b2977bea2027c3ec9393a2c1002cb9a09eb40354563e02730/onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_x86_64.whl
 ARG ORT_WHEEL_ARM64=https://files.pythonhosted.org/packages/ba/e4/1ed1a7a5f4702d899091fa2b976d377995250c307326ec8dc9ae6378aa13/onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_aarch64.whl
@@ -76,6 +87,7 @@ RUN chown -R appuser:appuser /app
 WORKDIR /app
 ENV APP_ENV=web \
     ORT_PROVIDER=${ORT_PROVIDER} \
+    NSFW_PROFILE=${DEFAULT_PROFILE} \
     LOG_FORMAT=json \
     MODELS_DIR=/app/models \
     ORT_LIB=/app/lib/libonnxruntime.so \

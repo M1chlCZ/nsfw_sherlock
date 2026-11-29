@@ -26,6 +26,12 @@
       "models": [
         "photo-compat-vit5"
       ]
+    },
+    "commercial": {
+      "models": [
+        "photo-freepik",
+        "anime-caformer"
+      ]
     }
   },
   "models": [

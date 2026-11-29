@@ -19,7 +19,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   publish:
-    name: Publish ${{ matrix.variant }} image
+    name: Publish ${{ matrix.variant }}${{ matrix.suffix }} image
     needs: validate
     runs-on: ubuntu-latest
     strategy:
@@ -31,11 +31,29 @@ jobs:
             platforms: linux/amd64,linux/arm64
             runtime-image: debian:bookworm-slim
             provider: cpu
+            profile: all
+            default-profile: balanced
           - variant: cuda13
             suffix: -cuda
             platforms: linux/amd64
             runtime-image: nvidia/cuda:13.0.3-cudnn-runtime-ubuntu24.04
             provider: cuda
+            profile: all
+            default-profile: balanced
+          - variant: cpu
+            suffix: -slim
+            platforms: linux/amd64,linux/arm64
+            runtime-image: debian:bookworm-slim
+            provider: cpu
+            profile: balanced
+            default-profile: balanced
+          - variant: cpu
+            suffix: -commercial
+            platforms: linux/amd64,linux/arm64
+            runtime-image: debian:bookworm-slim
+            provider: cpu
+            profile: commercial
+            default-profile: commercial
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -81,11 +99,13 @@ jobs:
             RUNTIME_IMAGE=${{ matrix.runtime-image }}
             ORT_VARIANT=${{ matrix.variant }}
             ORT_PROVIDER=${{ matrix.provider }}
+            PROFILE=${{ matrix.profile }}
+            DEFAULT_PROFILE=${{ matrix.default-profile }}
             VERSION=${{ github.ref_name }}
           provenance: true
           sbom: true
-          cache-from: type=gha,scope=${{ matrix.variant }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.variant }}
+          cache-from: type=gha,scope=${{ matrix.variant }}-${{ matrix.profile }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.variant }}-${{ matrix.profile }}
 
   description:
     name: Sync Docker Hub description
