@@ -2,6 +2,7 @@ package grpcserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -95,7 +96,7 @@ func StartGrpcServer(
 }
 
 func serveError(err error) error {
-	if err == nil {
+	if err == nil || errors.Is(err, grpc.ErrServerStopped) {
 		return nil
 	}
 	return fmt.Errorf("grpcServer: serve: %w", err)
