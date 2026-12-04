@@ -409,6 +409,14 @@ func TestAnalyze(t *testing.T) {
 			Kind:   "classifier",
 			SHA256: "abc123",
 		}},
+		Reasons: []engine.Reason{{
+			Rule:      engine.RuleLabel,
+			Label:     "porn",
+			Score:     0.9,
+			Threshold: 0.5,
+			Verdict:   engine.VerdictExplicit,
+		}},
+		Policy:    "strict",
 		ElapsedMs: 42,
 	}
 	checker := func(context.Context, []byte) (bool, error) { return true, nil }
@@ -447,6 +455,14 @@ func TestAnalyze(t *testing.T) {
 			Id:     "photo-model",
 			Kind:   "classifier",
 			Sha256: "abc123",
+		}},
+		Policy: "strict",
+		Reasons: []*grpcModels.Reason{{
+			Rule:      engine.RuleLabel,
+			Label:     "porn",
+			Score:     0.9,
+			Threshold: 0.5,
+			Verdict:   engine.VerdictExplicit,
 		}},
 		ElapsedMs: 42,
 	}
@@ -699,12 +715,14 @@ func TestSensitivityReachesTheAnalyzer(t *testing.T) {
 	_, err := client.Detect(context.Background(), &grpcModels.NSFWRequest{
 		Base64:      encodePayload(t),
 		Sensitivity: 2,
+		Policy:      "strict",
 	})
 	if err != nil {
 		t.Fatalf("Detect() error = %v, want nil", err)
 	}
-	if got := analyzer.lastOptions().Sensitivity; got != 2 {
-		t.Fatalf("analyzer sensitivity = %v, want 2", got)
+	options := analyzer.lastOptions()
+	if options.Sensitivity != 2 || options.Policy != "strict" {
+		t.Fatalf("analyzer options = %+v, want sensitivity 2 and policy strict", options)
 	}
 }
 

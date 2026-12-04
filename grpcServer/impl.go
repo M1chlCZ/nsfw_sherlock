@@ -54,7 +54,12 @@ func NewServer(analyzer Analyzer, checker TextChecker, log *slog.Logger) *Server
 
 // Detect reports whether an image or its embedded text is NSFW.
 func (s *Server) Detect(ctx context.Context, req *grpcModels.NSFWRequest) (*grpcModels.NSFWResponse, error) {
-	analysis, data, err := s.analyze(ctx, req.GetBase64(), float64(req.GetSensitivity()))
+	analysis, data, err := s.analyze(
+		ctx,
+		req.GetBase64(),
+		float64(req.GetSensitivity()),
+		req.GetPolicy(),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +75,12 @@ func (s *Server) Detect(ctx context.Context, req *grpcModels.NSFWRequest) (*grpc
 
 // DetectLabels returns the legacy five-label scores and text flag.
 func (s *Server) DetectLabels(ctx context.Context, req *grpcModels.NSFWLabelsRequest) (*grpcModels.NSFWLabels, error) {
-	analysis, data, err := s.analyze(ctx, req.GetBase64(), float64(req.GetSensitivity()))
+	analysis, data, err := s.analyze(
+		ctx,
+		req.GetBase64(),
+		float64(req.GetSensitivity()),
+		req.GetPolicy(),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +100,12 @@ func (s *Server) DetectLabels(ctx context.Context, req *grpcModels.NSFWLabelsReq
 
 // Analyze returns the full engine analysis for one image plus the text flag.
 func (s *Server) Analyze(ctx context.Context, req *grpcModels.NSFWRequest) (*grpcModels.Analysis, error) {
-	analysis, data, err := s.analyze(ctx, req.GetBase64(), float64(req.GetSensitivity()))
+	analysis, data, err := s.analyze(
+		ctx,
+		req.GetBase64(),
+		float64(req.GetSensitivity()),
+		req.GetPolicy(),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -115,6 +130,8 @@ func (s *Server) Analyze(ctx context.Context, req *grpcModels.NSFWRequest) (*grp
 		Detections: detectionMessages(analysis.Detections),
 		Models:     modelMessages(analysis.Models),
 		ElapsedMs:  analysis.ElapsedMs,
+		Policy:     analysis.Policy,
+		Reasons:    reasonMessages(analysis.Reasons),
 	}, nil
 }
 
@@ -122,6 +139,7 @@ func (s *Server) analyze(
 	ctx context.Context,
 	payload string,
 	sensitivity float64,
+	policy string,
 ) (engine.Analysis, []byte, error) {
 	if payload == "" {
 		return engine.Analysis{}, nil, status.Error(codes.InvalidArgument, "empty base64")
@@ -130,7 +148,10 @@ func (s *Server) analyze(
 	if err != nil {
 		return engine.Analysis{}, nil, status.Error(codes.InvalidArgument, err.Error())
 	}
-	analysis, err := s.analyzer.AnalyzeWith(ctx, data, engine.AnalyzeOptions{Sensitivity: sensitivity})
+	analysis, err := s.analyzer.AnalyzeWith(ctx, data, engine.AnalyzeOptions{
+		Sensitivity: sensitivity,
+		Policy:      policy,
+	})
 	if err != nil {
 		s.log.WarnContext(ctx, "grpc: analyze failed", "error", err)
 		return engine.Analysis{}, nil, rpcError(err)
@@ -201,6 +222,23 @@ func modelMessages(models []engine.ModelInfo) []*grpcModels.ModelInfo {
 			Id:     model.ID,
 			Kind:   model.Kind,
 			Sha256: model.SHA256,
+		})
+	}
+	return out
+}
+
+func reasonMessages(reasons []engine.Reason) []*grpcModels.Reason {
+	if len(reasons) == 0 {
+		return nil
+	}
+	out := make([]*grpcModels.Reason, 0, len(reasons))
+	for _, reason := range reasons {
+		out = append(out, &grpcModels.Reason{
+			Rule:      reason.Rule,
+			Label:     reason.Label,
+			Score:     reason.Score,
+			Threshold: reason.Threshold,
+			Verdict:   reason.Verdict,
 		})
 	}
 	return out

@@ -20,14 +20,16 @@ var (
 
 // metricsState gathers Prometheus metrics for the HTTP API.
 type metricsState struct {
-	mu         sync.Mutex
-	requests   map[string]int64
-	verdicts   map[string]int64
-	histograms map[string]*latencyHistogram
-	inflight   int64
-	cache      *responseCache
-	jobs       *jobManager
-	webhooks   *webhookSender
+	mu             sync.Mutex
+	requests       map[string]int64
+	verdicts       map[string]int64
+	histograms     map[string]*latencyHistogram
+	modelDurations map[string]*latencyHistogram
+	modelErrors    map[string]int64
+	inflight       int64
+	cache          *responseCache
+	jobs           *jobManager
+	webhooks       *webhookSender
 }
 
 type latencyHistogram struct {
@@ -53,11 +55,13 @@ func (h *latencyHistogram) observe(seconds float64) {
 
 func newMetricsState(cache *responseCache, jobs *jobManager, webhooks ...*webhookSender) *metricsState {
 	state := &metricsState{
-		requests:   make(map[string]int64),
-		verdicts:   make(map[string]int64),
-		histograms: make(map[string]*latencyHistogram),
-		cache:      cache,
-		jobs:       jobs,
+		requests:       make(map[string]int64),
+		verdicts:       make(map[string]int64),
+		histograms:     make(map[string]*latencyHistogram),
+		modelDurations: make(map[string]*latencyHistogram),
+		modelErrors:    make(map[string]int64),
+		cache:          cache,
+		jobs:           jobs,
 	}
 	if len(webhooks) > 0 {
 		state.webhooks = webhooks[0]
@@ -116,6 +120,25 @@ func (m *metricsState) observeVerdict(verdict string) {
 	m.verdicts[verdict]++
 }
 
+// ObserveModelRun records one model invocation for the /metrics endpoint.
+func (m *metricsState) ObserveModelRun(model, kind string, duration time.Duration, err error) {
+	if model == "" {
+		return
+	}
+	key := model + "\x00" + kind
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	histogram := m.modelDurations[key]
+	if histogram == nil {
+		histogram = newLatencyHistogram(durationBuckets)
+		m.modelDurations[key] = histogram
+	}
+	histogram.observe(duration.Seconds())
+	if err != nil {
+		m.modelErrors[key]++
+	}
+}
+
 func (m *metricsState) render() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -145,6 +168,23 @@ func (m *metricsState) render() string {
 	b.WriteString("# TYPE nsfw_verdicts_total counter\n")
 	for _, verdict := range sortedKeys(m.verdicts) {
 		fmt.Fprintf(&b, "nsfw_verdicts_total{verdict=%q} %d\n", verdict, m.verdicts[verdict])
+	}
+	b.WriteString("# HELP nsfw_model_duration_seconds Model inference duration in seconds.\n")
+	b.WriteString("# TYPE nsfw_model_duration_seconds histogram\n")
+	for _, key := range sortedKeys(m.modelDurations) {
+		model, kind, _ := strings.Cut(key, "\x00")
+		writeHistogram(
+			&b,
+			"nsfw_model_duration_seconds",
+			fmt.Sprintf("model=%q,kind=%q,", model, kind),
+			m.modelDurations[key],
+		)
+	}
+	b.WriteString("# HELP nsfw_model_errors_total Model invocations that failed.\n")
+	b.WriteString("# TYPE nsfw_model_errors_total counter\n")
+	for _, key := range sortedKeys(m.modelErrors) {
+		model, kind, _ := strings.Cut(key, "\x00")
+		fmt.Fprintf(&b, "nsfw_model_errors_total{model=%q,kind=%q} %d\n", model, kind, m.modelErrors[key])
 	}
 	if m.cache != nil {
 		b.WriteString("# HELP nsfw_cache_hits_total Response cache hits.\n")
@@ -199,7 +239,7 @@ func (m *metricsState) handle(c fiber.Ctx) error {
 	return c.SendString(m.render())
 }
 
-func sortedKeys(values map[string]int64) []string {
+func sortedKeys[V any](values map[string]V) []string {
 	keys := make([]string, 0, len(values))
 	for key := range values {
 		keys = append(keys, key)

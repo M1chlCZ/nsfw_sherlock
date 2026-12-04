@@ -120,6 +120,9 @@ func newApp(
 		h.cache = newResponseCache(cfg.CacheEntries)
 	}
 	h.metrics = newMetricsState(h.cache, h.jobs, h.webhooks)
+	if setter, ok := analyzer.(interface{ SetModelMetrics(engine.ModelMetrics) }); ok {
+		setter.SetModelMetrics(h.metrics)
+	}
 	limit := concurrencyLimiter(make(chan struct{}, requestConcurrency))
 	bodyLimit := batchBodyLimit(cfg.MaxImageBytes, h.batchMax)
 	if videoLimit := int(cfg.VideoMaxBytes) + bodyLimitOverhead; videoLimit > bodyLimit {

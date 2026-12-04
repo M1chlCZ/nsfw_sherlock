@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -73,6 +74,24 @@ func TestMetricsObserveRequestsAndVerdicts(t *testing.T) {
 	}
 	if strings.Contains(out, `endpoint="/metrics"`) {
 		t.Error("the metrics endpoint must not count itself")
+	}
+}
+
+func TestMetricsRenderModelRuns(t *testing.T) {
+	state := newMetricsState(nil, nil)
+	state.ObserveModelRun("photo", engine.KindClassifier, 40*time.Millisecond, nil)
+	state.ObserveModelRun("photo", engine.KindClassifier, 60*time.Millisecond, nil)
+	state.ObserveModelRun("region", engine.KindDetector, 10*time.Millisecond, errors.New("boom"))
+	out := state.render()
+	for _, want := range []string{
+		`nsfw_model_duration_seconds_count{model="photo",kind="classifier"} 2`,
+		`nsfw_model_duration_seconds_sum{model="photo",kind="classifier"} 0.1`,
+		`nsfw_model_duration_seconds_count{model="region",kind="detector"} 1`,
+		`nsfw_model_errors_total{model="region",kind="detector"} 1`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("metrics lack %q:\n%s", want, out)
+		}
 	}
 }
 

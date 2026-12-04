@@ -117,6 +117,14 @@ func TestVideoCheckSummarizesFrames(t *testing.T) {
 		summary["suggestiveFrames"] != float64(1) {
 		t.Errorf("summary = %v", summary)
 	}
+	worst, ok := summary["worstFrame"].(map[string]any)
+	if !ok || worst["index"] != float64(2) || worst["timeMs"] != float64(500) ||
+		worst["verdict"] != "explicit" || worst["nsfw"] != 0.9 {
+		t.Errorf("worstFrame = %v", summary["worstFrame"])
+	}
+	if summary["sampledFps"] != float64(2) {
+		t.Errorf("sampledFps = %v, want 2", summary["sampledFps"])
+	}
 	if _, ok := summary["elapsedMs"].(float64); !ok {
 		t.Errorf("elapsedMs = %v", summary["elapsedMs"])
 	}
@@ -290,11 +298,15 @@ func TestSensitivityFromString(t *testing.T) {
 
 func TestSummarizeVideoDefaultsToSFW(t *testing.T) {
 	summary := summarizeVideo([]videoFrame{
-		{Analysis: engine.Analysis{Verdict: engine.VerdictSFW, NSFW: 0.2}},
-		{Analysis: engine.Analysis{Verdict: engine.VerdictSFW, NSFW: 0.3}},
+		{Index: 1, TimeMs: 0, Analysis: engine.Analysis{Verdict: engine.VerdictSFW, NSFW: 0.2}},
+		{Index: 2, TimeMs: 500, Analysis: engine.Analysis{Verdict: engine.VerdictSFW, NSFW: 0.3}},
 	}, time.Millisecond)
 	if summary.Verdict != engine.VerdictSFW || summary.NSFW != 0.3 ||
 		summary.FramesAnalyzed != 2 || summary.ExplicitFrames != 0 {
+		t.Fatalf("summary = %+v", summary)
+	}
+	if summary.WorstFrame == nil || summary.WorstFrame.Index != 2 ||
+		summary.WorstFrame.NSFW != 0.3 || summary.SampledFPS != 2 {
 		t.Fatalf("summary = %+v", summary)
 	}
 }

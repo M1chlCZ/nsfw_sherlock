@@ -1,6 +1,14 @@
 package engine
 
-import "log/slog"
+import (
+	"log/slog"
+	"time"
+)
+
+// ModelMetrics receives one observation per model invocation.
+type ModelMetrics interface {
+	ObserveModelRun(model, kind string, duration time.Duration, err error)
+}
 
 const (
 	defaultProfile   = "balanced"

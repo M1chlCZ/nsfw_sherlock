@@ -7,6 +7,7 @@ import (
 	"image"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 const maxEngineWarnings = 64
@@ -39,6 +40,7 @@ type Engine struct {
 	warnedModels    map[string]struct{}
 	droppedWarnings int
 	closers         []func() error
+	metrics         ModelMetrics
 }
 
 var buildEntryFn = buildEntry
@@ -143,6 +145,23 @@ func newEngineFromEntries(entries []modelEntry, profile string, opts Options) *E
 		policies:      builtinPolicies(),
 		defaultPolicy: opts.DefaultPolicy,
 		warnedModels:  make(map[string]struct{}),
+	}
+}
+
+// SetModelMetrics installs the model inference observer. Call it before the
+// engine starts serving requests.
+func (e *Engine) SetModelMetrics(metrics ModelMetrics) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.metrics = metrics
+}
+
+func (e *Engine) observeModel(entry modelEntry, duration time.Duration, err error) {
+	e.mu.Lock()
+	metrics := e.metrics
+	e.mu.Unlock()
+	if metrics != nil {
+		metrics.ObserveModelRun(entry.model.ID, entry.model.Kind, duration, err)
 	}
 }
 

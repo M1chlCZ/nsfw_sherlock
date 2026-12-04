@@ -121,7 +121,7 @@ func TestComparisonHTML(t *testing.T) {
 		Workers:         1,
 		ComparePolicies: []string{"strict", "lenient"},
 		MaxBytes:        1 << 20,
-		Version:         "1.6.0",
+		Version:         "1.6.5",
 	})
 	if err != nil {
 		t.Fatalf("Scan: %v", err)
@@ -132,7 +132,7 @@ func TestComparisonHTML(t *testing.T) {
 	}
 	document := buffer.String()
 	for _, want := range []string{
-		"Policy comparison", "strict", "lenient", "changed.png", "Verdicts that changed", "1.6.0",
+		"Policy comparison", "strict", "lenient", "changed.png", "Verdicts that changed", "1.6.5",
 	} {
 		if !strings.Contains(document, want) {
 			t.Errorf("comparison report is missing %q", want)

@@ -26,6 +26,7 @@ type NSFWRequest struct {
 	Base64        string                 `protobuf:"bytes,1,opt,name=base64,proto3" json:"base64,omitempty"`
 	Filename      string                 `protobuf:"bytes,2,opt,name=filename,proto3" json:"filename,omitempty"`
 	Sensitivity   float32                `protobuf:"fixed32,3,opt,name=sensitivity,proto3" json:"sensitivity,omitempty"`
+	Policy        string                 `protobuf:"bytes,4,opt,name=policy,proto3" json:"policy,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -79,6 +80,13 @@ func (x *NSFWRequest) GetSensitivity() float32 {
 		return x.Sensitivity
 	}
 	return 0
+}
+
+func (x *NSFWRequest) GetPolicy() string {
+	if x != nil {
+		return x.Policy
+	}
+	return ""
 }
 
 type NSFWResponse struct {
@@ -138,6 +146,7 @@ type NSFWLabelsRequest struct {
 	Base64        string                 `protobuf:"bytes,1,opt,name=base64,proto3" json:"base64,omitempty"`
 	Filename      string                 `protobuf:"bytes,2,opt,name=filename,proto3" json:"filename,omitempty"`
 	Sensitivity   float32                `protobuf:"fixed32,3,opt,name=sensitivity,proto3" json:"sensitivity,omitempty"`
+	Policy        string                 `protobuf:"bytes,4,opt,name=policy,proto3" json:"policy,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -191,6 +200,13 @@ func (x *NSFWLabelsRequest) GetSensitivity() float32 {
 		return x.Sensitivity
 	}
 	return 0
+}
+
+func (x *NSFWLabelsRequest) GetPolicy() string {
+	if x != nil {
+		return x.Policy
+	}
+	return ""
 }
 
 type NSFWLabels struct {
@@ -288,6 +304,8 @@ type Analysis struct {
 	Detections    []*Detection           `protobuf:"bytes,7,rep,name=detections,proto3" json:"detections,omitempty"`
 	Models        []*ModelInfo           `protobuf:"bytes,8,rep,name=models,proto3" json:"models,omitempty"`
 	ElapsedMs     int64                  `protobuf:"varint,9,opt,name=elapsedMs,proto3" json:"elapsedMs,omitempty"`
+	Policy        string                 `protobuf:"bytes,10,opt,name=policy,proto3" json:"policy,omitempty"`
+	Reasons       []*Reason              `protobuf:"bytes,11,rep,name=reasons,proto3" json:"reasons,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -385,6 +403,96 @@ func (x *Analysis) GetElapsedMs() int64 {
 	return 0
 }
 
+func (x *Analysis) GetPolicy() string {
+	if x != nil {
+		return x.Policy
+	}
+	return ""
+}
+
+func (x *Analysis) GetReasons() []*Reason {
+	if x != nil {
+		return x.Reasons
+	}
+	return nil
+}
+
+type Reason struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Rule          string                 `protobuf:"bytes,1,opt,name=rule,proto3" json:"rule,omitempty"`
+	Label         string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	Score         float32                `protobuf:"fixed32,3,opt,name=score,proto3" json:"score,omitempty"`
+	Threshold     float32                `protobuf:"fixed32,4,opt,name=threshold,proto3" json:"threshold,omitempty"`
+	Verdict       string                 `protobuf:"bytes,5,opt,name=verdict,proto3" json:"verdict,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Reason) Reset() {
+	*x = Reason{}
+	mi := &file_nsfw_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Reason) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Reason) ProtoMessage() {}
+
+func (x *Reason) ProtoReflect() protoreflect.Message {
+	mi := &file_nsfw_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Reason.ProtoReflect.Descriptor instead.
+func (*Reason) Descriptor() ([]byte, []int) {
+	return file_nsfw_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *Reason) GetRule() string {
+	if x != nil {
+		return x.Rule
+	}
+	return ""
+}
+
+func (x *Reason) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *Reason) GetScore() float32 {
+	if x != nil {
+		return x.Score
+	}
+	return 0
+}
+
+func (x *Reason) GetThreshold() float32 {
+	if x != nil {
+		return x.Threshold
+	}
+	return 0
+}
+
+func (x *Reason) GetVerdict() string {
+	if x != nil {
+		return x.Verdict
+	}
+	return ""
+}
+
 type ScoreMap struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Model         string                 `protobuf:"bytes,1,opt,name=model,proto3" json:"model,omitempty"`
@@ -395,7 +503,7 @@ type ScoreMap struct {
 
 func (x *ScoreMap) Reset() {
 	*x = ScoreMap{}
-	mi := &file_nsfw_proto_msgTypes[5]
+	mi := &file_nsfw_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -407,7 +515,7 @@ func (x *ScoreMap) String() string {
 func (*ScoreMap) ProtoMessage() {}
 
 func (x *ScoreMap) ProtoReflect() protoreflect.Message {
-	mi := &file_nsfw_proto_msgTypes[5]
+	mi := &file_nsfw_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -420,7 +528,7 @@ func (x *ScoreMap) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScoreMap.ProtoReflect.Descriptor instead.
 func (*ScoreMap) Descriptor() ([]byte, []int) {
-	return file_nsfw_proto_rawDescGZIP(), []int{5}
+	return file_nsfw_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ScoreMap) GetModel() string {
@@ -448,7 +556,7 @@ type Detection struct {
 
 func (x *Detection) Reset() {
 	*x = Detection{}
-	mi := &file_nsfw_proto_msgTypes[6]
+	mi := &file_nsfw_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -460,7 +568,7 @@ func (x *Detection) String() string {
 func (*Detection) ProtoMessage() {}
 
 func (x *Detection) ProtoReflect() protoreflect.Message {
-	mi := &file_nsfw_proto_msgTypes[6]
+	mi := &file_nsfw_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -473,7 +581,7 @@ func (x *Detection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Detection.ProtoReflect.Descriptor instead.
 func (*Detection) Descriptor() ([]byte, []int) {
-	return file_nsfw_proto_rawDescGZIP(), []int{6}
+	return file_nsfw_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Detection) GetLabel() string {
@@ -509,7 +617,7 @@ type Box struct {
 
 func (x *Box) Reset() {
 	*x = Box{}
-	mi := &file_nsfw_proto_msgTypes[7]
+	mi := &file_nsfw_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -521,7 +629,7 @@ func (x *Box) String() string {
 func (*Box) ProtoMessage() {}
 
 func (x *Box) ProtoReflect() protoreflect.Message {
-	mi := &file_nsfw_proto_msgTypes[7]
+	mi := &file_nsfw_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -534,7 +642,7 @@ func (x *Box) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Box.ProtoReflect.Descriptor instead.
 func (*Box) Descriptor() ([]byte, []int) {
-	return file_nsfw_proto_rawDescGZIP(), []int{7}
+	return file_nsfw_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Box) GetX() float32 {
@@ -576,7 +684,7 @@ type ModelInfo struct {
 
 func (x *ModelInfo) Reset() {
 	*x = ModelInfo{}
-	mi := &file_nsfw_proto_msgTypes[8]
+	mi := &file_nsfw_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -588,7 +696,7 @@ func (x *ModelInfo) String() string {
 func (*ModelInfo) ProtoMessage() {}
 
 func (x *ModelInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_nsfw_proto_msgTypes[8]
+	mi := &file_nsfw_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -601,7 +709,7 @@ func (x *ModelInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelInfo.ProtoReflect.Descriptor instead.
 func (*ModelInfo) Descriptor() ([]byte, []int) {
-	return file_nsfw_proto_rawDescGZIP(), []int{8}
+	return file_nsfw_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ModelInfo) GetId() string {
@@ -630,18 +738,20 @@ var File_nsfw_proto protoreflect.FileDescriptor
 const file_nsfw_proto_rawDesc = "" +
 	"\n" +
 	"\n" +
-	"nsfw.proto\x12\x05proto\"c\n" +
+	"nsfw.proto\x12\x05proto\"{\n" +
 	"\vNSFWRequest\x12\x16\n" +
 	"\x06base64\x18\x01 \x01(\tR\x06base64\x12\x1a\n" +
 	"\bfilename\x18\x02 \x01(\tR\bfilename\x12 \n" +
-	"\vsensitivity\x18\x03 \x01(\x02R\vsensitivity\"L\n" +
+	"\vsensitivity\x18\x03 \x01(\x02R\vsensitivity\x12\x16\n" +
+	"\x06policy\x18\x04 \x01(\tR\x06policy\"L\n" +
 	"\fNSFWResponse\x12 \n" +
 	"\vnsfwPicture\x18\x01 \x01(\bR\vnsfwPicture\x12\x1a\n" +
-	"\bnsfwText\x18\x02 \x01(\bR\bnsfwText\"i\n" +
+	"\bnsfwText\x18\x02 \x01(\bR\bnsfwText\"\x81\x01\n" +
 	"\x11NSFWLabelsRequest\x12\x16\n" +
 	"\x06base64\x18\x01 \x01(\tR\x06base64\x12\x1a\n" +
 	"\bfilename\x18\x02 \x01(\tR\bfilename\x12 \n" +
-	"\vsensitivity\x18\x03 \x01(\x02R\vsensitivity\"\x9e\x01\n" +
+	"\vsensitivity\x18\x03 \x01(\x02R\vsensitivity\x12\x16\n" +
+	"\x06policy\x18\x04 \x01(\tR\x06policy\"\x9e\x01\n" +
 	"\n" +
 	"NSFWLabels\x12\x1a\n" +
 	"\bDrawings\x18\x01 \x01(\x02R\bDrawings\x12\x16\n" +
@@ -649,7 +759,7 @@ const file_nsfw_proto_rawDesc = "" +
 	"\aNeutral\x18\x03 \x01(\x02R\aNeutral\x12\x12\n" +
 	"\x04Porn\x18\x04 \x01(\x02R\x04Porn\x12\x12\n" +
 	"\x04Sexy\x18\x05 \x01(\x02R\x04Sexy\x12\x1a\n" +
-	"\bnsfwText\x18\x06 \x01(\bR\bnsfwText\"\xc7\x02\n" +
+	"\bnsfwText\x18\x06 \x01(\bR\bnsfwText\"\x88\x03\n" +
 	"\bAnalysis\x12\x18\n" +
 	"\averdict\x18\x01 \x01(\tR\averdict\x12\x12\n" +
 	"\x04nsfw\x18\x02 \x01(\x02R\x04nsfw\x12\x1a\n" +
@@ -661,7 +771,16 @@ const file_nsfw_proto_rawDesc = "" +
 	"detections\x18\a \x03(\v2\x10.proto.DetectionR\n" +
 	"detections\x12(\n" +
 	"\x06models\x18\b \x03(\v2\x10.proto.ModelInfoR\x06models\x12\x1c\n" +
-	"\telapsedMs\x18\t \x01(\x03R\telapsedMs\"\x90\x01\n" +
+	"\telapsedMs\x18\t \x01(\x03R\telapsedMs\x12\x16\n" +
+	"\x06policy\x18\n" +
+	" \x01(\tR\x06policy\x12'\n" +
+	"\areasons\x18\v \x03(\v2\r.proto.ReasonR\areasons\"\x80\x01\n" +
+	"\x06Reason\x12\x12\n" +
+	"\x04rule\x18\x01 \x01(\tR\x04rule\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x14\n" +
+	"\x05score\x18\x03 \x01(\x02R\x05score\x12\x1c\n" +
+	"\tthreshold\x18\x04 \x01(\x02R\tthreshold\x12\x18\n" +
+	"\averdict\x18\x05 \x01(\tR\averdict\"\x90\x01\n" +
 	"\bScoreMap\x12\x14\n" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x123\n" +
 	"\x06scores\x18\x02 \x03(\v2\x1b.proto.ScoreMap.ScoresEntryR\x06scores\x1a9\n" +
@@ -699,38 +818,40 @@ func file_nsfw_proto_rawDescGZIP() []byte {
 	return file_nsfw_proto_rawDescData
 }
 
-var file_nsfw_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_nsfw_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_nsfw_proto_goTypes = []any{
 	(*NSFWRequest)(nil),       // 0: proto.NSFWRequest
 	(*NSFWResponse)(nil),      // 1: proto.NSFWResponse
 	(*NSFWLabelsRequest)(nil), // 2: proto.NSFWLabelsRequest
 	(*NSFWLabels)(nil),        // 3: proto.NSFWLabels
 	(*Analysis)(nil),          // 4: proto.Analysis
-	(*ScoreMap)(nil),          // 5: proto.ScoreMap
-	(*Detection)(nil),         // 6: proto.Detection
-	(*Box)(nil),               // 7: proto.Box
-	(*ModelInfo)(nil),         // 8: proto.ModelInfo
-	nil,                       // 9: proto.ScoreMap.ScoresEntry
+	(*Reason)(nil),            // 5: proto.Reason
+	(*ScoreMap)(nil),          // 6: proto.ScoreMap
+	(*Detection)(nil),         // 7: proto.Detection
+	(*Box)(nil),               // 8: proto.Box
+	(*ModelInfo)(nil),         // 9: proto.ModelInfo
+	nil,                       // 10: proto.ScoreMap.ScoresEntry
 }
 var file_nsfw_proto_depIdxs = []int32{
 	3,  // 0: proto.Analysis.labels:type_name -> proto.NSFWLabels
-	5,  // 1: proto.Analysis.photo:type_name -> proto.ScoreMap
-	5,  // 2: proto.Analysis.anime:type_name -> proto.ScoreMap
-	6,  // 3: proto.Analysis.detections:type_name -> proto.Detection
-	8,  // 4: proto.Analysis.models:type_name -> proto.ModelInfo
-	9,  // 5: proto.ScoreMap.scores:type_name -> proto.ScoreMap.ScoresEntry
-	7,  // 6: proto.Detection.box:type_name -> proto.Box
-	0,  // 7: proto.NSFW.Detect:input_type -> proto.NSFWRequest
-	2,  // 8: proto.NSFW.DetectLabels:input_type -> proto.NSFWLabelsRequest
-	0,  // 9: proto.NSFW.Analyze:input_type -> proto.NSFWRequest
-	1,  // 10: proto.NSFW.Detect:output_type -> proto.NSFWResponse
-	3,  // 11: proto.NSFW.DetectLabels:output_type -> proto.NSFWLabels
-	4,  // 12: proto.NSFW.Analyze:output_type -> proto.Analysis
-	10, // [10:13] is the sub-list for method output_type
-	7,  // [7:10] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	6,  // 1: proto.Analysis.photo:type_name -> proto.ScoreMap
+	6,  // 2: proto.Analysis.anime:type_name -> proto.ScoreMap
+	7,  // 3: proto.Analysis.detections:type_name -> proto.Detection
+	9,  // 4: proto.Analysis.models:type_name -> proto.ModelInfo
+	5,  // 5: proto.Analysis.reasons:type_name -> proto.Reason
+	10, // 6: proto.ScoreMap.scores:type_name -> proto.ScoreMap.ScoresEntry
+	8,  // 7: proto.Detection.box:type_name -> proto.Box
+	0,  // 8: proto.NSFW.Detect:input_type -> proto.NSFWRequest
+	2,  // 9: proto.NSFW.DetectLabels:input_type -> proto.NSFWLabelsRequest
+	0,  // 10: proto.NSFW.Analyze:input_type -> proto.NSFWRequest
+	1,  // 11: proto.NSFW.Detect:output_type -> proto.NSFWResponse
+	3,  // 12: proto.NSFW.DetectLabels:output_type -> proto.NSFWLabels
+	4,  // 13: proto.NSFW.Analyze:output_type -> proto.Analysis
+	11, // [11:14] is the sub-list for method output_type
+	8,  // [8:11] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_nsfw_proto_init() }
@@ -744,7 +865,7 @@ func file_nsfw_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nsfw_proto_rawDesc), len(file_nsfw_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -141,8 +141,10 @@ func (e *Engine) runModels(ctx context.Context, img image.Image) ([]ModelOutput,
 	group, groupCtx := errgroup.WithContext(ctx)
 	for i, entry := range e.entries {
 		group.Go(func() error {
+			started := time.Now()
 			if entry.classifier != nil {
 				scores, err := entry.classifier.run(groupCtx, img)
+				e.observeModel(entry, time.Since(started), err)
 				if err != nil {
 					return e.runError(ctx, groupCtx, entry, err)
 				}
@@ -152,6 +154,7 @@ func (e *Engine) runModels(ctx context.Context, img image.Image) ([]ModelOutput,
 			}
 			if entry.detector != nil {
 				found, err := entry.detector.run(groupCtx, img)
+				e.observeModel(entry, time.Since(started), err)
 				if err != nil {
 					return e.runError(ctx, groupCtx, entry, err)
 				}

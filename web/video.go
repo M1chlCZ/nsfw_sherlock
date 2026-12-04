@@ -39,13 +39,22 @@ type videoFrame struct {
 }
 
 type videoSummary struct {
-	Verdict          string  `json:"verdict"`
-	NSFW             float32 `json:"nsfw"`
-	FramesAnalyzed   int     `json:"framesAnalyzed"`
-	ExplicitFrames   int     `json:"explicitFrames"`
-	SuggestiveFrames int     `json:"suggestiveFrames"`
-	EarlyExit        bool    `json:"earlyExit,omitempty"`
-	ElapsedMs        int64   `json:"elapsedMs"`
+	Verdict          string           `json:"verdict"`
+	NSFW             float32          `json:"nsfw"`
+	FramesAnalyzed   int              `json:"framesAnalyzed"`
+	ExplicitFrames   int              `json:"explicitFrames"`
+	SuggestiveFrames int              `json:"suggestiveFrames"`
+	WorstFrame       *videoWorstFrame `json:"worstFrame,omitempty"`
+	SampledFPS       float64          `json:"sampledFps,omitempty"`
+	EarlyExit        bool             `json:"earlyExit,omitempty"`
+	ElapsedMs        int64            `json:"elapsedMs"`
+}
+
+type videoWorstFrame struct {
+	Index   int     `json:"index"`
+	TimeMs  int64   `json:"timeMs"`
+	Verdict string  `json:"verdict"`
+	NSFW    float32 `json:"nsfw"`
 }
 
 type videoResponse struct {
@@ -193,9 +202,48 @@ func summarizeVideo(frames []videoFrame, elapsed time.Duration) videoSummary {
 				verdict = engine.VerdictSuggestive
 			}
 		}
+		if worseFrame(frame, summary.WorstFrame) {
+			summary.WorstFrame = &videoWorstFrame{
+				Index:   frame.Index,
+				TimeMs:  frame.TimeMs,
+				Verdict: frame.Analysis.Verdict,
+				NSFW:    frame.Analysis.NSFW,
+			}
+		}
 	}
 	summary.Verdict = verdict
+	if len(frames) > 1 {
+		deltaMs := frames[1].TimeMs - frames[0].TimeMs
+		if deltaMs > 0 {
+			summary.SampledFPS = 1000 / float64(deltaMs)
+		}
+	}
 	return summary
+}
+
+func worseFrame(candidate videoFrame, current *videoWorstFrame) bool {
+	if current == nil {
+		return true
+	}
+	candidateRank := frameVerdictRank(candidate.Analysis.Verdict)
+	currentRank := frameVerdictRank(current.Verdict)
+	if candidateRank != currentRank {
+		return candidateRank > currentRank
+	}
+	return candidate.Analysis.NSFW > current.NSFW
+}
+
+func frameVerdictRank(verdict string) int {
+	switch verdict {
+	case engine.VerdictExplicit:
+		return 3
+	case engine.VerdictSuggestive:
+		return 2
+	case engine.VerdictSFW:
+		return 1
+	default:
+		return 0
+	}
 }
 
 func (h *handlers) rejectOversizedVideo(

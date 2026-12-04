@@ -786,3 +786,58 @@ func TestAnalyzeWithRejectsNonFiniteSensitivity(t *testing.T) {
 		}
 	}
 }
+
+type modelCall struct {
+	model string
+	kind  string
+	err   error
+}
+
+type recordingModelMetrics struct {
+	mu    sync.Mutex
+	calls []modelCall
+}
+
+func (m *recordingModelMetrics) ObserveModelRun(model, kind string, _ time.Duration, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.calls = append(m.calls, modelCall{model: model, kind: kind, err: err})
+}
+
+func TestAnalyzeReportsModelMetrics(t *testing.T) {
+	t.Parallel()
+	entry := classifierEntry("photo", RolePhoto, true, &fakeClassifier{
+		scores: map[string]float32{"neutral": 1},
+	})
+	e := newEngineFromEntries([]modelEntry{entry}, "balanced", Options{})
+	metrics := &recordingModelMetrics{}
+	e.SetModelMetrics(metrics)
+	if _, err := e.Analyze(context.Background(), quadPNG(t)); err != nil {
+		t.Fatalf("Analyze() error = %v", err)
+	}
+	metrics.mu.Lock()
+	defer metrics.mu.Unlock()
+	if len(metrics.calls) != 1 {
+		t.Fatalf("model calls = %+v", metrics.calls)
+	}
+	if metrics.calls[0].model != "photo" || metrics.calls[0].kind != KindClassifier || metrics.calls[0].err != nil {
+		t.Fatalf("model call = %+v", metrics.calls[0])
+	}
+}
+
+func TestAnalyzeReportsModelErrors(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("model failure")
+	entry := classifierEntry("photo", RolePhoto, true, &fakeClassifier{err: boom})
+	e := newEngineFromEntries([]modelEntry{entry}, "balanced", Options{})
+	metrics := &recordingModelMetrics{}
+	e.SetModelMetrics(metrics)
+	if _, err := e.Analyze(context.Background(), quadPNG(t)); err == nil {
+		t.Fatal("Analyze() error = nil, want model failure")
+	}
+	metrics.mu.Lock()
+	defer metrics.mu.Unlock()
+	if len(metrics.calls) != 1 || !errors.Is(metrics.calls[0].err, boom) {
+		t.Fatalf("model calls = %+v", metrics.calls)
+	}
+}

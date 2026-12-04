@@ -108,8 +108,10 @@ Errors use this shape:
 {"errorMessage":"...","status":"FAIL","hasError":true}
 ```
 
-The gRPC service exposes `Detect`, `DetectLabels`, and `Analyze`.
-It also serves the standard gRPC health service and server reflection.
+The gRPC service exposes `Detect`, `DetectLabels`, and `Analyze`. Requests
+carry the same `policy` field as HTTP, and `Analyze` returns the selected
+policy plus the verdict `reasons`. It also serves the standard gRPC health
+service and server reflection.
 The [service definition](https://github.com/M1chlCZ/nsfw_sherlock/blob/main/proto/nsfw.proto) contains the request and response types.
 
 ## Python SDK
@@ -151,7 +153,7 @@ helm install nsfw-sherlock deploy/helm/nsfw-sherlock --set 'auth.apiKeys[0]=repl
 ### NVIDIA · CUDA
 
 Install an NVIDIA driver compatible with CUDA 13.0 and the NVIDIA Container Toolkit.
-CUDA images are tagged with a `-cuda` suffix, for example `v1.6.0-cuda` and `latest-cuda`.
+CUDA images are tagged with a `-cuda` suffix, for example `v1.6.5-cuda` and `latest-cuda`.
 
 ```sh
 docker run --gpus all -p 4000:4000 m1chl/nsfw-sherlock:latest-cuda
