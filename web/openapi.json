@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "NSFW Sherlock API",
-    "version": "1.6.5",
+    "version": "1.6.8",
     "description": "Self-hosted image moderation over HTTP. Analyze photos and anime, detect explicit regions, explain the verdict, annotate evidence, scan folders offline and run batches in the background.",
     "license": {
       "name": "AGPL-3.0",

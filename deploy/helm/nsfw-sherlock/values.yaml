@@ -2,7 +2,7 @@ replicaCount: 2
 
 image:
   repository: m1chl/nsfw-sherlock
-  # An empty tag uses the chart appVersion with a v prefix, for example v1.6.5.
+  # An empty tag uses the chart appVersion with a v prefix, for example v1.6.8.
   tag: ""
   pullPolicy: IfNotPresent
 
@@ -108,7 +108,7 @@ webhook:
   secret: ""
   existingSecret: ""
 
-# For the commercial image, set image.tag to v1.6.5-commercial. The image
+# For the commercial image, set image.tag to v1.6.8-commercial. The image
 # default profile is commercial and needs no override.
 #
 # For a GPU node, set config.ORT_PROVIDER=cuda and add the device to the

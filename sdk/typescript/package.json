@@ -1,0 +1,55 @@
+{
+  "name": "nsfw-sherlock",
+  "version": "0.1.0",
+  "description": "TypeScript client for the self-hosted NSFW Sherlock moderation API.",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "keywords": [
+    "moderation",
+    "nsfw",
+    "content-safety",
+    "self-hosted"
+  ],
+  "license": "MIT",
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/M1chlCZ/nsfw_sherlock.git"
+  },
+  "homepage": "https://github.com/M1chlCZ/nsfw_sherlock",
+  "bugs": {
+    "url": "https://github.com/M1chlCZ/nsfw_sherlock/issues"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsup": "^8.5.0",
+    "typescript": "^5.9.0",
+    "vitest": "^4.0.0"
+  }
+}

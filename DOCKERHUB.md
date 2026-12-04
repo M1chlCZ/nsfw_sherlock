@@ -114,12 +114,14 @@ policy plus the verdict `reasons`. It also serves the standard gRPC health
 service and server reflection.
 The [service definition](https://github.com/M1chlCZ/nsfw_sherlock/blob/main/proto/nsfw.proto) contains the request and response types.
 
-## Python SDK
+## SDKs
 
-The MIT-licensed Python client is independent of the server:
+MIT-licensed clients version independently of the server:
 
 ```sh
 pip install nsfw-sherlock
+npm install nsfw-sherlock
+go get github.com/M1chlCZ/nsfw_sherlock/sdk/go
 ```
 
 ```python
@@ -153,7 +155,7 @@ helm install nsfw-sherlock deploy/helm/nsfw-sherlock --set 'auth.apiKeys[0]=repl
 ### NVIDIA · CUDA
 
 Install an NVIDIA driver compatible with CUDA 13.0 and the NVIDIA Container Toolkit.
-CUDA images are tagged with a `-cuda` suffix, for example `v1.6.5-cuda` and `latest-cuda`.
+CUDA images are tagged with a `-cuda` suffix, for example `v1.6.8-cuda` and `latest-cuda`.
 
 ```sh
 docker run --gpus all -p 4000:4000 m1chl/nsfw-sherlock:latest-cuda

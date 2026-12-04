@@ -1,0 +1,112 @@
+package nsfwsherlock
+
+import (
+	"net/http"
+	"time"
+)
+
+// Option configures a Client.
+type Option func(*Client)
+
+// WithAPIKey sets the X-API-Key header.
+func WithAPIKey(key string) Option {
+	return func(client *Client) {
+		client.apiKey = key
+	}
+}
+
+// WithHTTPClient uses a custom HTTP client.
+func WithHTTPClient(httpClient *http.Client) Option {
+	return func(client *Client) {
+		if httpClient != nil {
+			client.httpClient = httpClient
+		}
+	}
+}
+
+// WithTimeout sets the per-request timeout.
+func WithTimeout(timeout time.Duration) Option {
+	return func(client *Client) {
+		client.timeout = timeout
+	}
+}
+
+// WithRetries sets how many times retryable responses are attempted again.
+func WithRetries(retries int) Option {
+	return func(client *Client) {
+		if retries < 0 {
+			retries = 0
+		}
+		client.retries = retries
+	}
+}
+
+// CallOption configures one request.
+type CallOption func(*callOptions)
+
+type callOptions struct {
+	sensitivity *float64
+	policy      string
+	callbackURL string
+	maxWidth    *int
+	imageFormat string
+	jobState    string
+	jobLimit    *int
+}
+
+// WithSensitivity sets the analysis sensitivity, between 0.1 and 10.
+func WithSensitivity(sensitivity float64) CallOption {
+	return func(options *callOptions) {
+		options.sensitivity = &sensitivity
+	}
+}
+
+// WithPolicy selects a decision policy.
+func WithPolicy(policy string) CallOption {
+	return func(options *callOptions) {
+		options.policy = policy
+	}
+}
+
+// WithCallbackURL sets the webhook target for a background job.
+func WithCallbackURL(callbackURL string) CallOption {
+	return func(options *callOptions) {
+		options.callbackURL = callbackURL
+	}
+}
+
+// WithMaxWidth sets the annotated image width, between 320 and 4096.
+func WithMaxWidth(maxWidth int) CallOption {
+	return func(options *callOptions) {
+		options.maxWidth = &maxWidth
+	}
+}
+
+// WithImageFormat selects png, jpeg or jpg output for annotations.
+func WithImageFormat(format string) CallOption {
+	return func(options *callOptions) {
+		options.imageFormat = format
+	}
+}
+
+// WithJobState filters the job list by state.
+func WithJobState(state string) CallOption {
+	return func(options *callOptions) {
+		options.jobState = state
+	}
+}
+
+// WithJobLimit limits the number of jobs returned.
+func WithJobLimit(limit int) CallOption {
+	return func(options *callOptions) {
+		options.jobLimit = &limit
+	}
+}
+
+func applyCalls(opts []CallOption) callOptions {
+	var options callOptions
+	for _, option := range opts {
+		option(&options)
+	}
+	return options
+}

@@ -18,7 +18,7 @@ It has no subscription or per-image API fees. You cover your own hardware and ho
 - **Policies:** Pick `strict`, `balanced` or `lenient`, or write per-label thresholds for your product.
 - **Explainable:** See which score crossed which threshold, and get an annotated image with the detecting regions.
 - **Scan a folder:** Analyze a directory offline and write an HTML review report or JSONL, with policy comparison and labeled evaluation.
-- **Python SDK:** `pip install nsfw-sherlock` for a typed client.
+- **SDKs:** Python, TypeScript and Go clients for the HTTP API, each with typed responses and retries.
 - **Optional OCR:** Use Tesseract to detect words in images.
 - **Docker and Helm:** Full, slim and commercial-safe images, plus a Kubernetes chart.
 
@@ -408,7 +408,7 @@ Install an NVIDIA driver compatible with CUDA 13.0 and the NVIDIA Container Tool
 Then run the CUDA image:
 
 ```sh
-docker run --gpus all -p 4000:4000 m1chl/nsfw-sherlock:v1.6.5-cuda
+docker run --gpus all -p 4000:4000 m1chl/nsfw-sherlock:v1.6.8-cuda
 ```
 
 This image supports Linux amd64. It includes ONNX Runtime 1.31.1, CUDA 13, and cuDNN.
@@ -507,10 +507,12 @@ no region detections. The code is still AGPL-3.0; model licenses are listed
 below and dual licensing is a separate decision. The `compat` profile uses the
 non-commercial ViT5 model.
 
-## Python SDK
+## SDKs
 
-The MIT-licensed client wraps the HTTP API with typed responses, retries and
-policy support:
+Three MIT-licensed clients wrap the HTTP API with typed responses, retries and
+policy support. They version independently of the server.
+
+### Python
 
 ```sh
 pip install nsfw-sherlock
@@ -526,8 +528,44 @@ with Client("http://localhost:4000", api_key="optional-key") as client:
     Path("evidence.png").write_bytes(client.annotate(Path("photo.jpg")))
 ```
 
-The SDK lives in [sdk/python](sdk/python) and versions independently of the
-server.
+### TypeScript
+
+```sh
+npm install nsfw-sherlock
+```
+
+```ts
+import { readFile } from "node:fs/promises";
+import { Client } from "nsfw-sherlock";
+
+const client = new Client({ baseUrl: "http://localhost:4000", apiKey: "optional-key" });
+const analysis = await client.analyze(await readFile("photo.jpg"), {
+  filename: "photo.jpg",
+  policy: "strict",
+});
+console.log(analysis.verdict, analysis.policy);
+```
+
+### Go
+
+```sh
+go get github.com/M1chlCZ/nsfw_sherlock/sdk/go
+```
+
+```go
+client := nsfwsherlock.NewClient(
+    "http://localhost:4000",
+    nsfwsherlock.WithAPIKey("optional-key"),
+)
+analysis, err := client.Analyze(
+    context.Background(),
+    nsfwsherlock.FromURL("https://example.com/a.jpg"),
+    nsfwsherlock.WithPolicy("strict"),
+)
+```
+
+The clients live in [sdk/python](sdk/python), [sdk/typescript](sdk/typescript)
+and [sdk/go](sdk/go).
 
 ## Build from source
 

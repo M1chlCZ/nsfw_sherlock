@@ -1,0 +1,63 @@
+name: Publish TypeScript SDK
+
+on:
+  push:
+    tags: ["sdk-typescript-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: sdk/typescript/package-lock.json
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Install
+        working-directory: sdk/typescript
+        run: npm ci
+
+      - name: Typecheck
+        working-directory: sdk/typescript
+        run: npm run typecheck
+
+      - name: Test
+        working-directory: sdk/typescript
+        run: npm test
+
+      - name: Build
+        working-directory: sdk/typescript
+        run: npm run build
+
+      - name: Upgrade npm
+        run: npm install -g npm@12
+
+      - name: Check the published version
+        id: published
+        working-directory: sdk/typescript
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            version="${GITHUB_REF_NAME#sdk-typescript-v}"
+          else
+            version="$(node -p "require('./package.json').version")"
+          fi
+          if npm view "nsfw-sherlock@${version}" version >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish
+        if: steps.published.outputs.exists == 'false'
+        working-directory: sdk/typescript
+        run: npm publish --provenance --access public
