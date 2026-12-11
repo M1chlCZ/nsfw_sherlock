@@ -159,6 +159,7 @@ func newApp(
 	app.Post("/pic/labels", limit, h.picLabels)
 	app.Post("/pic/analyze", limit, h.picAnalyze)
 	app.Post("/pic/annotate", limit, h.picAnnotate)
+	app.Post("/pic/censor", limit, h.picCensor)
 	app.Post("/pic/batch", limit, h.picBatch)
 	app.Post("/pic/upload", limit, h.picUpload)
 	app.Get("/openapi.json", h.openapi)
