@@ -30,7 +30,7 @@ RUN if [ -n "$MODELS_BASE_URL" ]; then \
          python3 -c 'import json,os,sys; profile=sys.argv[1]; directory=sys.argv[2]; manifest=json.load(open(sys.argv[3])); wanted=set(manifest["profiles"][profile]["models"]); files={model["file"] for model in manifest["models"] if model["id"] in wanted}; [os.remove(os.path.join(directory,name)) for name in os.listdir(directory) if name.endswith(".onnx") and name not in files]' "$PROFILE" /models /models/manifest.json; \
        fi
 
-FROM golang:1.27.4-bookworm AS builder
+FROM golang:1.27.5-bookworm AS builder
 
 ARG VERSION=dev
 
