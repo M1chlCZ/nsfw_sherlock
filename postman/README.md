@@ -15,7 +15,16 @@ for example `http://localhost:4000`. The collection sends `X-API-Key:
 The JSON image requests send `imageBase64`. Set it from a local file:
 
 ```sh
+# macOS
 base64 -i photo.jpg | pbcopy
+# Linux
+base64 -w0 photo.jpg
+```
+
+On Windows PowerShell:
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("photo.jpg"))
 ```
 
 Paste the value into the environment. Alternatively, replace the `base64`

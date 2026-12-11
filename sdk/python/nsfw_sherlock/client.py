@@ -173,6 +173,13 @@ class Client:
             raise ValueError("mode must be blur, pixelate or black")
         if scope not in ("auto", "detections", "image"):
             raise ValueError("scope must be auto, detections or image")
+        for name, value in (
+            ("strength", strength),
+            ("padding", padding),
+            ("max_width", max_width),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise TypeError(f"{name} must be an integer")
         if not 1 <= strength <= 100:
             raise ValueError("strength must be between 1 and 100")
         if not 0 <= padding <= 50:

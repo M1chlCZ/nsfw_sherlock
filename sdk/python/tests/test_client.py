@@ -155,10 +155,13 @@ def test_censor_returns_bytes_and_accepts_options() -> None:
         {"scope": "regions"},
         {"strength": 0},
         {"strength": 101},
+        {"strength": 50.5},
         {"padding": -1},
         {"padding": 51},
+        {"padding": 5.5},
         {"max_width": 10},
         {"max_width": 9000},
+        {"max_width": 640.0},
         {"image_format": "gif"},
     ],
 )
@@ -166,7 +169,7 @@ def test_censor_rejects_bad_options(kwargs: dict[str, object]) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise AssertionError(f"request should not reach the server: {request.url}")
 
-    with make_client(handler) as client, pytest.raises(ValueError):
+    with make_client(handler) as client, pytest.raises((ValueError, TypeError)):
         client.censor(b"image", **kwargs)  # type: ignore[arg-type]
 
 

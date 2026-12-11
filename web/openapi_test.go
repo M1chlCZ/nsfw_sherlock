@@ -89,6 +89,7 @@ func TestOpenAPIDeclaresCensorOptions(t *testing.T) {
 	}
 	var schema struct {
 		AllOf []struct {
+			Ref        string `json:"$ref"`
 			Properties map[string]struct {
 				Type    string   `json:"type"`
 				Enum    []string `json:"enum"`
@@ -103,6 +104,9 @@ func TestOpenAPIDeclaresCensorOptions(t *testing.T) {
 	}
 	if len(schema.AllOf) != 2 {
 		t.Fatalf("CensorRequest.allOf has %d entries, want 2", len(schema.AllOf))
+	}
+	if schema.AllOf[0].Ref != "#/components/schemas/PicRequest" {
+		t.Errorf("CensorRequest base = %q, want the PicRequest oneOf", schema.AllOf[0].Ref)
 	}
 	properties := schema.AllOf[1].Properties
 	cases := []struct {

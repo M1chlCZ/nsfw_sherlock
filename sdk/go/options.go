@@ -79,7 +79,7 @@ func WithCallbackURL(callbackURL string) CallOption {
 	}
 }
 
-// WithMaxWidth sets the annotated image width, between 320 and 4096.
+// WithMaxWidth sets the rendered image width, between 320 and 4096.
 func WithMaxWidth(maxWidth int) CallOption {
 	return func(options *callOptions) {
 		options.maxWidth = &maxWidth

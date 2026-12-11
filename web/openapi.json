@@ -3,7 +3,7 @@
   "info": {
     "title": "NSFW Sherlock API",
     "version": "1.7.0",
-    "description": "Self-hosted image moderation over HTTP. Analyze photos and anime, detect explicit regions, explain the verdict, annotate evidence, scan folders offline and run batches in the background.",
+    "description": "Self-hosted image moderation over HTTP. Analyze photos and anime, detect explicit regions, explain the verdict, annotate or redact evidence, scan folders offline and run batches in the background.",
     "license": {
       "name": "AGPL-3.0",
       "identifier": "AGPL-3.0-only"
@@ -400,6 +400,9 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -888,6 +891,16 @@
             }
           }
         },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "GatewayTimeout": {
+        "description": "The analysis exceeded the server timeout.",
         "content": {
           "application/json": {
             "schema": {
