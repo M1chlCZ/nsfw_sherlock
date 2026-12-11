@@ -36,6 +36,13 @@ export interface AnnotateOptions extends ImageOptions {
   format?: "png" | "jpeg" | "jpg";
 }
 
+export interface CensorOptions extends AnnotateOptions {
+  mode?: "blur" | "pixelate" | "black";
+  scope?: "auto" | "detections" | "image";
+  strength?: number;
+  padding?: number;
+}
+
 export interface BatchOptions {
   sensitivity?: number;
   policy?: string;
@@ -56,7 +63,7 @@ export interface BatchItem {
 }
 
 const RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
-const USER_AGENT = "nsfw-sherlock-typescript/0.1.0";
+const USER_AGENT = "nsfw-sherlock-typescript/0.1.1";
 const DEFAULT_BASE_URL = "http://localhost:4000";
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_RETRIES = 2;
@@ -134,6 +141,42 @@ export class Client {
     payload.maxWidth = maxWidth;
     payload.format = format === "jpg" ? "jpeg" : format;
     const response = await this.postJSON("/pic/annotate", payload);
+    return new Uint8Array(await response.arrayBuffer());
+  }
+
+  async censor(source: ImageInput, options: CensorOptions = {}): Promise<Uint8Array> {
+    const maxWidth = options.maxWidth ?? 1280;
+    if (!Number.isInteger(maxWidth) || maxWidth < 320 || maxWidth > 4096) {
+      throw new RangeError("maxWidth must be between 320 and 4096");
+    }
+    const format = options.format ?? "png";
+    if (format !== "png" && format !== "jpeg" && format !== "jpg") {
+      throw new RangeError("format must be png or jpeg");
+    }
+    const mode = options.mode ?? "blur";
+    if (mode !== "blur" && mode !== "pixelate" && mode !== "black") {
+      throw new RangeError("mode must be blur, pixelate or black");
+    }
+    const scope = options.scope ?? "auto";
+    if (scope !== "auto" && scope !== "detections" && scope !== "image") {
+      throw new RangeError("scope must be auto, detections or image");
+    }
+    const strength = options.strength ?? 50;
+    if (!Number.isInteger(strength) || strength < 1 || strength > 100) {
+      throw new RangeError("strength must be between 1 and 100");
+    }
+    const padding = options.padding ?? 10;
+    if (!Number.isInteger(padding) || padding < 0 || padding > 50) {
+      throw new RangeError("padding must be between 0 and 50");
+    }
+    const payload = this.imagePayload(source, options);
+    payload.mode = mode;
+    payload.scope = scope;
+    payload.strength = strength;
+    payload.padding = padding;
+    payload.maxWidth = maxWidth;
+    payload.format = format === "jpg" ? "jpeg" : format;
+    const response = await this.postJSON("/pic/censor", payload);
     return new Uint8Array(await response.arrayBuffer());
   }
 

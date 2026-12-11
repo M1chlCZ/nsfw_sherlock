@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Add `censor` for `POST /pic/censor` with blur, pixelate and black modes.
+
 ## 0.1.0
 
 - Initial release with `check`, `labels`, `analyze`, `annotate`, `batch`,

@@ -52,6 +52,7 @@ for (const reason of analysis.reasons) {
 | `labels(source, ...)` | `POST /pic/labels` |
 | `analyze(source, ...)` | `POST /pic/analyze` |
 | `annotate(source, ..., maxWidth, format)` | `POST /pic/annotate`, returns `Uint8Array` |
+| `censor(source, ..., mode, scope)` | `POST /pic/censor`, returns `Uint8Array` |
 | `batch(sources, ...)` | `POST /pic/batch` |
 | `upload(data, ...)` | `POST /pic/upload` |
 | `submitBatch(...)`, `submitVideo(...)` | `POST /jobs` |

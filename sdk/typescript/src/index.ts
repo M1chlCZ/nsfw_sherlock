@@ -5,6 +5,7 @@ export {
   type AnnotateOptions,
   type BatchItem,
   type BatchOptions,
+  type CensorOptions,
   type ClientOptions,
   type ImageInput,
   type ImageOptions,

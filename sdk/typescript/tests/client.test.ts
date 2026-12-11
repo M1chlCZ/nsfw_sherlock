@@ -180,6 +180,60 @@ describe("image endpoints", () => {
       client.annotate("https://example.com/a.jpg", { maxWidth: 100 }),
     ).rejects.toBeInstanceOf(RangeError);
   });
+
+  test("censor returns bytes and rejects bad options", async () => {
+    const seen = await withServer(() => ({
+      raw: new Uint8Array([137, 80, 78, 71]),
+      headers: { "content-type": "image/png" },
+    }));
+    const client = new Client({ baseUrl: seen.baseUrl });
+    const bytes = await client.censor("https://example.com/a.jpg", {
+      mode: "pixelate",
+      scope: "detections",
+      strength: 80,
+      padding: 5,
+      maxWidth: 640,
+      format: "jpeg",
+    });
+    expect(Array.from(bytes)).toEqual([137, 80, 78, 71]);
+    expect(JSON.parse(seen.requests[0].body.toString())).toEqual({
+      url: "https://example.com/a.jpg",
+      mode: "pixelate",
+      scope: "detections",
+      strength: 80,
+      padding: 5,
+      maxWidth: 640,
+      format: "jpeg",
+    });
+    await expect(
+      client.censor("https://example.com/a.jpg", { mode: "gif" as never }),
+    ).rejects.toBeInstanceOf(RangeError);
+    await expect(
+      client.censor("https://example.com/a.jpg", { scope: "regions" as never }),
+    ).rejects.toBeInstanceOf(RangeError);
+    await expect(
+      client.censor("https://example.com/a.jpg", { strength: 0 }),
+    ).rejects.toBeInstanceOf(RangeError);
+    await expect(
+      client.censor("https://example.com/a.jpg", { strength: 101 }),
+    ).rejects.toBeInstanceOf(RangeError);
+    await expect(
+      client.censor("https://example.com/a.jpg", { padding: -1 }),
+    ).rejects.toBeInstanceOf(RangeError);
+    await expect(
+      client.censor("https://example.com/a.jpg", { padding: 51 }),
+    ).rejects.toBeInstanceOf(RangeError);
+    await expect(
+      client.censor("https://example.com/a.jpg", { maxWidth: 10 }),
+    ).rejects.toBeInstanceOf(RangeError);
+    await expect(
+      client.censor("https://example.com/a.jpg", { maxWidth: 9000 }),
+    ).rejects.toBeInstanceOf(RangeError);
+    await expect(
+      client.censor("https://example.com/a.jpg", { format: "gif" as never }),
+    ).rejects.toBeInstanceOf(RangeError);
+    expect(seen.requests).toHaveLength(1);
+  });
 });
 
 describe("retries and errors", () => {
