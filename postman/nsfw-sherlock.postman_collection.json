@@ -1,0 +1,526 @@
+{
+  "info": {
+    "_postman_id": "8d1f7a0e-5c9b-4f7a-9f9e-1c2d3e4f5a6b",
+    "name": "NSFW Sherlock",
+    "description": "Self-hosted NSFW image moderation API.\n\nSet baseUrl and apiKey in the environment. Add imageBase64 for the JSON requests, or replace the base64 field with url. The upload and video requests need a local file selected in the Body tab.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "version": "1.7.0"
+  },
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      {
+        "key": "key",
+        "value": "X-API-Key",
+        "type": "string"
+      },
+      {
+        "key": "value",
+        "value": "{{apiKey}}",
+        "type": "string"
+      },
+      {
+        "key": "in",
+        "value": "header",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "ping",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ping",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ping"
+              ]
+            },
+            "description": "Liveness probe. No API key is required.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ready",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ready",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ready"
+              ]
+            },
+            "description": "Readiness probe and video availability.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "metrics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/metrics",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "metrics"
+              ]
+            },
+            "description": "Prometheus metrics.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "openapi",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/openapi.json",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "openapi.json"
+              ]
+            },
+            "description": "The OpenAPI 3.1 document.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Images",
+      "item": [
+        {
+          "name": "checkImage",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pic/check",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pic",
+                "check"
+              ]
+            },
+            "description": "Legacy boolean check. Set imageBase64 in the environment, or replace the base64 field with url.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"base64\": \"{{imageBase64}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "labelsImage",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pic/labels",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pic",
+                "labels"
+              ]
+            },
+            "description": "Five legacy label probabilities.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"base64\": \"{{imageBase64}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "analyzeImage",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pic/analyze",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pic",
+                "analyze"
+              ]
+            },
+            "description": "Full verdict, scores, detections and reasons.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"base64\": \"{{imageBase64}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "annotateImage",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pic/annotate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pic",
+                "annotate"
+              ]
+            },
+            "description": "Evidence image with detection boxes, labels and a verdict badge.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"base64\": \"{{imageBase64}}\",\n  \"maxWidth\": 1280,\n  \"format\": \"png\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "censorImage",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pic/censor",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pic",
+                "censor"
+              ]
+            },
+            "description": "Redacted evidence image. scope=auto censors detections and falls back to the whole frame for an explicit verdict without detections.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"base64\": \"{{imageBase64}}\",\n  \"mode\": \"blur\",\n  \"scope\": \"auto\",\n  \"strength\": 50,\n  \"padding\": 10,\n  \"maxWidth\": 1280,\n  \"format\": \"png\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "uploadImage",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/pic/upload",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pic",
+                "upload"
+              ]
+            },
+            "description": "Raw image bytes. Select a local file in the Body tab before sending.",
+            "body": {
+              "mode": "binary",
+              "binary": {
+                "src": ""
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Batches",
+      "item": [
+        {
+          "name": "batchImages",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pic/batch",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pic",
+                "batch"
+              ]
+            },
+            "description": "One check result per image. The second entry shows the url form.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"images\": [\n    {\n      \"base64\": \"{{imageBase64}}\"\n    },\n    {\n      \"url\": \"{{imageUrl}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "checkVideo",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/video/check",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "video",
+                "check"
+              ]
+            },
+            "description": "Multipart video upload. Select a local video file for the file field before sending.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": ""
+                },
+                {
+                  "key": "sensitivity",
+                  "value": "1",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Jobs",
+      "item": [
+        {
+          "name": "submitJob",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/jobs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs"
+              ]
+            },
+            "description": "Start a background batch job. The test script stores the returned job id in jobId. Add callbackUrl to receive a signed webhook.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"images\": [\n    {\n      \"base64\": \"{{imageBase64}}\"\n    }\n  ],\n  \"callbackUrl\": \"{{callbackUrl}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.job && body.job.id) {",
+                  "  pm.environment.set('jobId', body.job.id);",
+                  "}",
+                  "pm.test('job accepted', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "listJobs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/jobs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs"
+              ]
+            },
+            "description": "List kept jobs. Add ?state=done&limit=50 to filter and bound the list."
+          },
+          "response": []
+        },
+        {
+          "name": "getJob",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/{{jobId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                "{{jobId}}"
+              ]
+            },
+            "description": "Poll one job."
+          },
+          "response": []
+        },
+        {
+          "name": "jobEvents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/{{jobId}}/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                "{{jobId}}",
+                "events"
+              ]
+            },
+            "description": "Server-sent events for a job. Postman shows the stream in the response pane."
+          },
+          "response": []
+        },
+        {
+          "name": "cancelJob",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/{{jobId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                "{{jobId}}"
+              ]
+            },
+            "description": "Cancel a queued job or a running analysis."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
