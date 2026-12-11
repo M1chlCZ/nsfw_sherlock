@@ -23,7 +23,7 @@ const (
 	defaultRetries   = 2
 	defaultMaxWidth  = 1280
 	maxRetryDelay    = 10 * time.Second
-	userAgent        = "nsfw-sherlock-go/0.1.0"
+	userAgent        = "nsfw-sherlock-go/0.1.1"
 	sensitivityError = "sensitivity must be between 0.1 and 10"
 )
 
@@ -158,6 +158,81 @@ func (c *Client) Annotate(
 		return nil, fmt.Errorf("encode request: %w", err)
 	}
 	return c.request(ctx, http.MethodPost, "/pic/annotate", nil, body, "application/json")
+}
+
+// Censor returns a redacted PNG or JPEG.
+func (c *Client) Censor(
+	ctx context.Context,
+	image Image,
+	opts ...CallOption,
+) ([]byte, error) {
+	options := applyCalls(opts)
+	mode := options.censorMode
+	if mode == "" {
+		mode = "blur"
+	}
+	switch mode {
+	case "blur", "pixelate", "black":
+	default:
+		return nil, fmt.Errorf("mode must be blur, pixelate or black")
+	}
+	scope := options.censorScope
+	if scope == "" {
+		scope = "auto"
+	}
+	switch scope {
+	case "auto", "detections", "image":
+	default:
+		return nil, fmt.Errorf("scope must be auto, detections or image")
+	}
+	strength := 50
+	if options.censorStrength != nil {
+		strength = *options.censorStrength
+	}
+	if strength < 1 || strength > 100 {
+		return nil, fmt.Errorf("strength must be between 1 and 100")
+	}
+	padding := 10
+	if options.censorPadding != nil {
+		padding = *options.censorPadding
+	}
+	if padding < 0 || padding > 50 {
+		return nil, fmt.Errorf("padding must be between 0 and 50")
+	}
+	maxWidth := defaultMaxWidth
+	if options.maxWidth != nil {
+		maxWidth = *options.maxWidth
+	}
+	if maxWidth < 320 || maxWidth > 4096 {
+		return nil, fmt.Errorf("maxWidth must be between 320 and 4096")
+	}
+	format := "png"
+	if options.imageFormat != "" {
+		format = options.imageFormat
+	}
+	switch format {
+	case "png", "jpeg", "jpg":
+	default:
+		return nil, fmt.Errorf("format must be png or jpeg")
+	}
+	if format == "jpg" {
+		format = "jpeg"
+	}
+	payload, err := c.imagePayload(image, options)
+	if err != nil {
+		return nil, err
+	}
+	payload["mode"] = mode
+	payload["scope"] = scope
+	payload["strength"] = strength
+	payload["padding"] = padding
+	payload["maxWidth"] = maxWidth
+	payload["format"] = format
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("encode request: %w", err)
+	}
+	return c.request(ctx, http.MethodPost, "/pic/censor", nil, body, "application/json")
 }
 
 // Upload checks raw image bytes without base64 encoding.

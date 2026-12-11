@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Add `Censor` for `POST /pic/censor` with the `WithCensorMode`,
+  `WithCensorScope`, `WithCensorStrength` and `WithCensorPadding` options.
+
 ## 0.1.0
 
 - Initial release with `Check`, `Labels`, `Analyze`, `Annotate`, `Batch`,

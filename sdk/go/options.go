@@ -45,13 +45,17 @@ func WithRetries(retries int) Option {
 type CallOption func(*callOptions)
 
 type callOptions struct {
-	sensitivity *float64
-	policy      string
-	callbackURL string
-	maxWidth    *int
-	imageFormat string
-	jobState    string
-	jobLimit    *int
+	sensitivity    *float64
+	policy         string
+	callbackURL    string
+	maxWidth       *int
+	imageFormat    string
+	censorMode     string
+	censorScope    string
+	censorStrength *int
+	censorPadding  *int
+	jobState       string
+	jobLimit       *int
 }
 
 // WithSensitivity sets the analysis sensitivity, between 0.1 and 10.
@@ -82,10 +86,38 @@ func WithMaxWidth(maxWidth int) CallOption {
 	}
 }
 
-// WithImageFormat selects png, jpeg or jpg output for annotations.
+// WithImageFormat selects png, jpeg or jpg output for rendered images.
 func WithImageFormat(format string) CallOption {
 	return func(options *callOptions) {
 		options.imageFormat = format
+	}
+}
+
+// WithCensorMode selects blur, pixelate or black for Censor.
+func WithCensorMode(mode string) CallOption {
+	return func(options *callOptions) {
+		options.censorMode = mode
+	}
+}
+
+// WithCensorScope selects auto, detections or image for Censor.
+func WithCensorScope(scope string) CallOption {
+	return func(options *callOptions) {
+		options.censorScope = scope
+	}
+}
+
+// WithCensorStrength sets the blur radius or pixel block size, between 1 and 100.
+func WithCensorStrength(strength int) CallOption {
+	return func(options *callOptions) {
+		options.censorStrength = &strength
+	}
+}
+
+// WithCensorPadding expands every box by this percentage, between 0 and 50.
+func WithCensorPadding(padding int) CallOption {
+	return func(options *callOptions) {
+		options.censorPadding = &padding
 	}
 }
 

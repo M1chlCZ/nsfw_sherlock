@@ -54,6 +54,7 @@ analysis, err := client.Analyze(context.Background(), image)
 | --- | --- |
 | `Check`, `Labels`, `Analyze` | `POST /pic/check`, `/pic/labels`, `/pic/analyze` |
 | `Annotate` | `POST /pic/annotate`, returns `[]byte` |
+| `Censor` | `POST /pic/censor`, returns `[]byte` |
 | `Batch`, `Upload` | `POST /pic/batch`, `/pic/upload` |
 | `SubmitBatch`, `SubmitVideo` | `POST /jobs` |
 | `GetJob`, `ListJobs`, `CancelJob` | job endpoints |
@@ -61,8 +62,10 @@ analysis, err := client.Analyze(context.Background(), image)
 
 Image methods accept `WithSensitivity` (0.1 to 10) and `WithPolicy`. `Annotate`
 accepts `WithMaxWidth` (320 to 4096) and `WithImageFormat` (`png`, `jpeg` or
-`jpg`). Jobs accept `WithCallbackURL`; `ListJobs` accepts `WithJobState` and
-`WithJobLimit`.
+`jpg`). `Censor` adds `WithCensorMode` (`blur`, `pixelate`, `black`),
+`WithCensorScope` (`auto`, `detections`, `image`), `WithCensorStrength` (1 to
+100) and `WithCensorPadding` (0 to 50). Jobs accept `WithCallbackURL`;
+`ListJobs` accepts `WithJobState` and `WithJobLimit`.
 
 Errors are `*APIError`; a 429 is `*RateLimitError`, which unwraps to the
 underlying `*APIError`. The client retries 429 and 5xx responses up to

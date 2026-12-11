@@ -181,6 +181,80 @@ func TestAnnotateRejectsWidth(t *testing.T) {
 	}
 }
 
+func TestCensorReturnsBytes(t *testing.T) {
+	var got map[string]any
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/pic/censor" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write([]byte{137, 80, 78, 71})
+	})
+
+	bytes, err := client.Censor(
+		context.Background(),
+		FromURL("https://example.com/a.jpg"),
+		WithCensorMode("black"),
+		WithCensorScope("image"),
+		WithCensorStrength(70),
+		WithCensorPadding(5),
+		WithMaxWidth(640),
+		WithImageFormat("jpeg"),
+	)
+	if err != nil {
+		t.Fatalf("Censor() error = %v", err)
+	}
+	if !reflect.DeepEqual(bytes, []byte{137, 80, 78, 71}) {
+		t.Fatalf("bytes = %v", bytes)
+	}
+	want := map[string]any{
+		"url":      "https://example.com/a.jpg",
+		"mode":     "black",
+		"scope":    "image",
+		"strength": float64(70),
+		"padding":  float64(5),
+		"maxWidth": float64(640),
+		"format":   "jpeg",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("body = %#v, want %#v", got, want)
+	}
+}
+
+func TestCensorRejectsOptions(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("request should not reach the server")
+	})
+	cases := []struct {
+		name string
+		opts []CallOption
+	}{
+		{"mode", []CallOption{WithCensorMode("gif")}},
+		{"scope", []CallOption{WithCensorScope("regions")}},
+		{"strength low", []CallOption{WithCensorStrength(0)}},
+		{"strength high", []CallOption{WithCensorStrength(101)}},
+		{"padding low", []CallOption{WithCensorPadding(-1)}},
+		{"padding high", []CallOption{WithCensorPadding(51)}},
+		{"width low", []CallOption{WithMaxWidth(10)}},
+		{"width high", []CallOption{WithMaxWidth(9000)}},
+		{"format", []CallOption{WithImageFormat("gif")}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := client.Censor(
+				context.Background(),
+				FromURL("https://example.com/a.jpg"),
+				test.opts...,
+			); err == nil {
+				t.Fatal("Censor() error = nil, want an error")
+			}
+		})
+	}
+}
+
 func TestRetryOnRateLimit(t *testing.T) {
 	calls := 0
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
