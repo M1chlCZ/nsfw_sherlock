@@ -24,7 +24,7 @@ __all__ = ["Client", "ImageInput", "NSFWSherlockError", "RateLimitError"]
 ImageInput = bytes | bytearray | memoryview | str | Path
 
 _RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
-_USER_AGENT = "nsfw-sherlock-python/0.1.0"
+_USER_AGENT = "nsfw-sherlock-python/0.1.1"
 
 
 class NSFWSherlockError(Exception):
@@ -151,6 +151,44 @@ class Client:
         payload["maxWidth"] = max_width
         payload["format"] = "jpeg" if image_format == "jpg" else image_format
         response = self._request("POST", "/pic/annotate", json=payload)
+        return response.content
+
+    def censor(
+        self,
+        source: ImageInput,
+        *,
+        filename: str | None = None,
+        sensitivity: float | None = None,
+        policy: str | None = None,
+        mode: str = "blur",
+        scope: str = "auto",
+        strength: int = 50,
+        padding: int = 10,
+        max_width: int = 1280,
+        image_format: str = "png",
+    ) -> bytes:
+        """Return a redacted PNG or JPEG as raw bytes."""
+
+        if mode not in ("blur", "pixelate", "black"):
+            raise ValueError("mode must be blur, pixelate or black")
+        if scope not in ("auto", "detections", "image"):
+            raise ValueError("scope must be auto, detections or image")
+        if not 1 <= strength <= 100:
+            raise ValueError("strength must be between 1 and 100")
+        if not 0 <= padding <= 50:
+            raise ValueError("padding must be between 0 and 50")
+        if not 320 <= max_width <= 4096:
+            raise ValueError("max_width must be between 320 and 4096")
+        if image_format not in ("png", "jpeg", "jpg"):
+            raise ValueError("image_format must be png or jpeg")
+        payload = self._payload(source, filename, sensitivity, policy)
+        payload["mode"] = mode
+        payload["scope"] = scope
+        payload["strength"] = strength
+        payload["padding"] = padding
+        payload["maxWidth"] = max_width
+        payload["format"] = "jpeg" if image_format == "jpg" else image_format
+        response = self._request("POST", "/pic/censor", json=payload)
         return response.content
 
     def batch(

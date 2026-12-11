@@ -35,6 +35,9 @@ with Client() as client:
 
     evidence = client.annotate(Path("photo.jpg"), max_width=1280)
     Path("evidence.png").write_bytes(evidence)
+
+    redacted = client.censor(Path("photo.jpg"), mode="blur", scope="auto")
+    Path("evidence-redacted.png").write_bytes(redacted)
 ```
 
 ## Methods
@@ -45,6 +48,7 @@ with Client() as client:
 | `labels(source, ...)` | `POST /pic/labels` |
 | `analyze(source, ...)` | `POST /pic/analyze` |
 | `annotate(source, ..., max_width=1280, image_format="png")` | `POST /pic/annotate`, returns bytes |
+| `censor(source, ..., mode="blur", scope="auto")` | `POST /pic/censor`, returns bytes |
 | `batch(sources, ...)` | `POST /pic/batch` |
 | `upload(data, ...)` | `POST /pic/upload` |
 | `submit_batch(...)`, `submit_video(...)` | `POST /jobs` |

@@ -114,6 +114,62 @@ def test_annotate_returns_bytes_and_accepts_options() -> None:
     assert seen["body"]["format"] == "jpeg"
 
 
+def test_censor_returns_bytes_and_accepts_options() -> None:
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(
+            200, content=b"\x89PNG\r\n\x1a\n", headers={"Content-Type": "image/png"}
+        )
+
+    with make_client(handler) as client:
+        data = client.censor(
+            b"image",
+            mode="pixelate",
+            scope="detections",
+            strength=80,
+            padding=5,
+            max_width=640,
+            image_format="jpeg",
+        )
+
+    assert data.startswith(b"\x89PNG")
+    assert seen["path"] == "/pic/censor"
+    assert seen["body"] == {
+        "base64": "aW1hZ2U=",
+        "mode": "pixelate",
+        "scope": "detections",
+        "strength": 80,
+        "padding": 5,
+        "maxWidth": 640,
+        "format": "jpeg",
+    }
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"mode": "gif"},
+        {"scope": "regions"},
+        {"strength": 0},
+        {"strength": 101},
+        {"padding": -1},
+        {"padding": 51},
+        {"max_width": 10},
+        {"max_width": 9000},
+        {"image_format": "gif"},
+    ],
+)
+def test_censor_rejects_bad_options(kwargs: dict[str, object]) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"request should not reach the server: {request.url}")
+
+    with make_client(handler) as client, pytest.raises(ValueError):
+        client.censor(b"image", **kwargs)  # type: ignore[arg-type]
+
+
 def test_batch_returns_results_and_errors() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
