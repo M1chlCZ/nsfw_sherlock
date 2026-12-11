@@ -156,6 +156,53 @@ func TestRenderSkipsEmptyDetections(t *testing.T) {
 	}
 }
 
+func TestRenderDoesNotUpscaleNarrowImages(t *testing.T) {
+	src := solidImage(1, 1000, color.RGBA{R: 255, G: 255, B: 255, A: 255})
+	got := Render(src, nil, Options{MaxWidth: 1280})
+	if got == nil {
+		t.Fatal("Render returned nil")
+	}
+	if bounds := got.Bounds(); bounds.Dx() != 1 || bounds.Dy() != 1000 {
+		t.Fatalf("bounds = %v, want 1x1000", bounds)
+	}
+}
+
+func TestRenderNarrowImageWithDetection(t *testing.T) {
+	src := solidImage(1, 1000, color.RGBA{R: 255, G: 255, B: 255, A: 255})
+	got := Render(src, []engine.Detection{box(0, 0, 1, 500)}, Options{
+		Mode:    "black",
+		Padding: 0,
+	})
+	if got == nil {
+		t.Fatal("Render returned nil")
+	}
+	if bounds := got.Bounds(); bounds.Dx() != 1 || bounds.Dy() != 1000 {
+		t.Fatalf("bounds = %v, want 1x1000", bounds)
+	}
+	if pixel := got.RGBAAt(0, 250); pixel != (color.RGBA{R: 0, G: 0, B: 0, A: 255}) {
+		t.Errorf("inside = %v, want black", pixel)
+	}
+	if pixel := got.RGBAAt(0, 750); pixel != (color.RGBA{R: 255, G: 255, B: 255, A: 255}) {
+		t.Errorf("outside = %v, want white", pixel)
+	}
+}
+
+func TestOutputSizeCapsPixels(t *testing.T) {
+	width, height := outputSize(4096, 3907, 4096)
+	if width > 4096 || height > 3907 {
+		t.Fatalf("output = %dx%d, want no upscale", width, height)
+	}
+	if pixels := int64(width) * int64(height); pixels > maxOutputPixels {
+		t.Fatalf("output pixels = %d, want at most %d", pixels, maxOutputPixels)
+	}
+	if width, height := outputSize(1, 50_000_000, 1280); int64(width)*int64(height) > maxOutputPixels {
+		t.Fatalf("narrow output = %dx%d, want at most %d pixels", width, height, maxOutputPixels)
+	}
+	if width, height := outputSize(400, 200, 320); width != 320 || height != 160 {
+		t.Fatalf("scaled output = %dx%d, want 320x160", width, height)
+	}
+}
+
 func TestRenderClampsOutOfBoundsBoxes(t *testing.T) {
 	src := solidImage(64, 64, color.RGBA{R: 255, G: 255, B: 255, A: 255})
 	got := Render(src, []engine.Detection{

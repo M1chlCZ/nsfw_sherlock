@@ -40,6 +40,47 @@ func animatedGIF(t *testing.T) []byte {
 	return buffer.Bytes()
 }
 
+func offsetGIF(t *testing.T) []byte {
+	t.Helper()
+	palette := color.Palette{color.Black, color.White}
+	first := image.NewPaletted(image.Rect(0, 0, 64, 64), palette)
+	second := image.NewPaletted(image.Rect(32, 32, 48, 48), palette)
+	for index := range second.Pix {
+		second.Pix[index] = 1
+	}
+	animation := &gif.GIF{
+		Image:     []*image.Paletted{first, second},
+		Delay:     []int{10, 10},
+		Disposal:  []byte{gif.DisposalNone, gif.DisposalNone},
+		Config:    image.Config{ColorModel: palette, Width: 64, Height: 64},
+		LoopCount: 0,
+	}
+	var buffer bytes.Buffer
+	if err := gif.EncodeAll(&buffer, animation); err != nil {
+		t.Fatalf("encode gif: %v", err)
+	}
+	return buffer.Bytes()
+}
+
+func TestDecodeFrameCompositesOffsetFrames(t *testing.T) {
+	data := offsetGIF(t)
+	frame, err := DecodeFrame(data, 2, Limits{})
+	if err != nil {
+		t.Fatalf("DecodeFrame: %v", err)
+	}
+	if bounds := frame.Bounds(); bounds != image.Rect(0, 0, 64, 64) {
+		t.Fatalf("bounds = %v, want the 64x64 canvas", bounds)
+	}
+	red, _, _, _ := frame.At(0, 0).RGBA()
+	if red > 0x8000 {
+		t.Errorf("canvas origin = %v, want the first frame black", frame.At(0, 0))
+	}
+	red, _, _, _ = frame.At(40, 40).RGBA()
+	if red <= 0x8000 {
+		t.Errorf("offset frame = %v, want the second frame white", frame.At(40, 40))
+	}
+}
+
 func TestAnalyzeSamplesAnimatedGIFFrames(t *testing.T) {
 	eng := newEngineFromEntries([]modelEntry{{
 		model:      Model{ID: "photo", Kind: KindClassifier, Role: RolePhoto},

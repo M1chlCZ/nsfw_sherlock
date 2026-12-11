@@ -15,7 +15,6 @@ import (
 
 const (
 	defaultStrength = 50
-	minOutputWidth  = 16
 	minBlurRadius   = 2
 	maxBlurRadius   = 32
 	minPixelBlock   = 4
@@ -23,6 +22,7 @@ const (
 	channelCount    = 4
 	maxStrength     = 100
 	maxPadding      = 50
+	maxOutputPixels = 16_000_000
 )
 
 // Options controls the redaction.
@@ -48,20 +48,11 @@ func Render(src image.Image, detections []engine.Detection, opts Options) *image
 	if width <= 0 || height <= 0 {
 		return nil
 	}
-	dstWidth := opts.MaxWidth
-	if dstWidth <= 0 || dstWidth > width {
-		dstWidth = width
-	}
-	if dstWidth < minOutputWidth {
-		dstWidth = minOutputWidth
-	}
-	dstHeight := height
-	if dstWidth != width {
-		dstHeight = max(1, int(float64(height)*float64(dstWidth)/float64(width)+0.5))
-	}
-	scale := float64(dstWidth) / float64(width)
+	dstWidth, dstHeight := outputSize(width, height, opts.MaxWidth)
+	scaleX := float64(dstWidth) / float64(width)
+	scaleY := float64(dstHeight) / float64(height)
 	dst := image.NewRGBA(image.Rect(0, 0, dstWidth, dstHeight))
-	if scale == 1 {
+	if scaleX == 1 && scaleY == 1 {
 		draw.Draw(dst, dst.Bounds(), src, source.Min, draw.Src)
 	} else {
 		xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, source, draw.Src, nil)
@@ -77,7 +68,7 @@ func Render(src image.Image, detections []engine.Detection, opts Options) *image
 		if detection.Box.W <= 0 || detection.Box.H <= 0 {
 			continue
 		}
-		rect := detectionRect(detection, source, scale, padding, dst.Bounds())
+		rect := detectionRect(detection, source, scaleX, scaleY, padding, dst.Bounds())
 		if rect.Empty() {
 			continue
 		}
@@ -93,6 +84,26 @@ func Render(src image.Image, detections []engine.Detection, opts Options) *image
 	return dst
 }
 
+func outputSize(width, height, maxWidth int) (int, int) {
+	dstWidth := maxWidth
+	if dstWidth <= 0 || dstWidth > width {
+		dstWidth = width
+	}
+	dstHeight := height
+	if dstWidth != width {
+		dstHeight = max(1, int(float64(height)*float64(dstWidth)/float64(width)+0.5))
+	}
+	if int64(dstWidth)*int64(dstHeight) > maxOutputPixels {
+		ratio := math.Sqrt(float64(maxOutputPixels) / (float64(dstWidth) * float64(dstHeight)))
+		dstWidth = max(1, int(float64(dstWidth)*ratio))
+		dstHeight = max(1, int(float64(dstHeight)*ratio))
+		if int64(dstWidth)*int64(dstHeight) > maxOutputPixels {
+			dstHeight = max(1, maxOutputPixels/dstWidth)
+		}
+	}
+	return dstWidth, dstHeight
+}
+
 func normalizeMode(mode string) string {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
 	case "black", "pixelate":
@@ -105,14 +116,15 @@ func normalizeMode(mode string) string {
 func detectionRect(
 	detection engine.Detection,
 	source image.Rectangle,
-	scale float64,
+	scaleX float64,
+	scaleY float64,
 	padding int,
 	bounds image.Rectangle,
 ) image.Rectangle {
-	x0 := (float64(detection.Box.X) - float64(source.Min.X)) * scale
-	y0 := (float64(detection.Box.Y) - float64(source.Min.Y)) * scale
-	x1 := (float64(detection.Box.X) + float64(detection.Box.W) - float64(source.Min.X)) * scale
-	y1 := (float64(detection.Box.Y) + float64(detection.Box.H) - float64(source.Min.Y)) * scale
+	x0 := (float64(detection.Box.X) - float64(source.Min.X)) * scaleX
+	y0 := (float64(detection.Box.Y) - float64(source.Min.Y)) * scaleY
+	x1 := (float64(detection.Box.X) + float64(detection.Box.W) - float64(source.Min.X)) * scaleX
+	y1 := (float64(detection.Box.Y) + float64(detection.Box.H) - float64(source.Min.Y)) * scaleY
 	padX := (x1 - x0) * float64(padding) / 100
 	padY := (y1 - y0) * float64(padding) / 100
 	return image.Rect(
@@ -192,10 +204,11 @@ func blurRect(dst *image.RGBA, rect image.Rectangle, radius int) {
 	}
 	region := image.NewRGBA(image.Rect(0, 0, expanded.Dx(), expanded.Dy()))
 	draw.Draw(region, region.Bounds(), dst, expanded.Min, draw.Src)
-	boxBlurHorizontal(region, radius)
-	boxBlurVertical(region, radius)
-	boxBlurHorizontal(region, radius)
-	boxBlurVertical(region, radius)
+	scratch := make([]byte, len(region.Pix))
+	boxBlurHorizontal(region, radius, scratch)
+	boxBlurVertical(region, radius, scratch)
+	boxBlurHorizontal(region, radius, scratch)
+	boxBlurVertical(region, radius, scratch)
 	center := image.Rect(
 		rect.Min.X-expanded.Min.X,
 		rect.Min.Y-expanded.Min.Y,
@@ -205,13 +218,13 @@ func blurRect(dst *image.RGBA, rect image.Rectangle, radius int) {
 	draw.Draw(dst, rect, region, center.Min, draw.Src)
 }
 
-func boxBlurHorizontal(img *image.RGBA, radius int) {
+func boxBlurHorizontal(img *image.RGBA, radius int, scratch []byte) {
 	width, height := img.Bounds().Dx(), img.Bounds().Dy()
-	if radius < 1 || width == 0 || height == 0 {
+	if radius < 1 || width == 0 || height == 0 || len(scratch) < len(img.Pix) {
 		return
 	}
-	source := make([]byte, len(img.Pix))
-	copy(source, img.Pix)
+	copy(scratch, img.Pix)
+	source := scratch
 	window := 2*radius + 1
 	for y := range height {
 		row := y * img.Stride
@@ -239,13 +252,13 @@ func boxBlurHorizontal(img *image.RGBA, radius int) {
 	}
 }
 
-func boxBlurVertical(img *image.RGBA, radius int) {
+func boxBlurVertical(img *image.RGBA, radius int, scratch []byte) {
 	width, height := img.Bounds().Dx(), img.Bounds().Dy()
-	if radius < 1 || width == 0 || height == 0 {
+	if radius < 1 || width == 0 || height == 0 || len(scratch) < len(img.Pix) {
 		return
 	}
-	source := make([]byte, len(img.Pix))
-	copy(source, img.Pix)
+	copy(scratch, img.Pix)
+	source := scratch
 	window := 2*radius + 1
 	for x := range width {
 		var red, green, blue, alpha int

@@ -193,6 +193,29 @@ func censorGIF(t *testing.T) []byte {
 	return buffer.Bytes()
 }
 
+func offsetCensorGIF(t *testing.T) []byte {
+	t.Helper()
+	palette := color.Palette{
+		color.RGBA{R: 0, G: 0, B: 0, A: 255},
+		color.RGBA{R: 255, G: 255, B: 255, A: 255},
+	}
+	first := image.NewPaletted(image.Rect(0, 0, 64, 64), palette)
+	second := image.NewPaletted(image.Rect(32, 32, 48, 48), palette)
+	for index := range second.Pix {
+		second.Pix[index] = 1
+	}
+	var buffer bytes.Buffer
+	if err := gif.EncodeAll(&buffer, &gif.GIF{
+		Image:    []*image.Paletted{first, second},
+		Delay:    []int{0, 0},
+		Disposal: []byte{gif.DisposalNone, gif.DisposalNone},
+		Config:   image.Config{ColorModel: palette, Width: 64, Height: 64},
+	}); err != nil {
+		t.Fatalf("encode GIF: %v", err)
+	}
+	return buffer.Bytes()
+}
+
 func TestCensorRedactsTheWorstGIFrame(t *testing.T) {
 	analysis := engine.Analysis{
 		Verdict: engine.VerdictExplicit,
@@ -224,6 +247,40 @@ func TestCensorRedactsTheWorstGIFrame(t *testing.T) {
 	}
 }
 
+func TestCensorRedactsOffsetGIFrame(t *testing.T) {
+	analysis := engine.Analysis{
+		Verdict: engine.VerdictExplicit,
+		Frame:   2,
+		Detections: []engine.Detection{{
+			Label: "TEST",
+			Score: 1,
+			Box:   engine.Box{X: 32, Y: 32, W: 8, H: 8},
+		}},
+	}
+	app := censorApp(t, analysis)
+	payload := base64.StdEncoding.EncodeToString(offsetCensorGIF(t))
+	response, data := sendCensor(t, app, censorBody(t, payload, map[string]any{
+		"mode":    "black",
+		"padding": 0,
+	}))
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body: %s", response.StatusCode, data)
+	}
+	img := decodeCensored(t, data)
+	if bounds := img.Bounds(); bounds.Dx() != 64 || bounds.Dy() != 64 {
+		t.Fatalf("bounds = %v, want the 64x64 canvas", bounds)
+	}
+	if pixel := img.At(34, 34); !isBlack(pixel) {
+		t.Errorf("box center = %v, want black", pixel)
+	}
+	if pixel := rgbaAt(img, 44, 44); pixel != (color.RGBA{R: 255, G: 255, B: 255, A: 255}) {
+		t.Errorf("offset frame = %v, want the white patch", pixel)
+	}
+	if pixel := rgbaAt(img, 0, 0); pixel != (color.RGBA{R: 0, G: 0, B: 0, A: 255}) {
+		t.Errorf("canvas origin = %v, want the first frame black", pixel)
+	}
+}
+
 func TestCensorRequiresAPIKeyWhenConfigured(t *testing.T) {
 	app := NewApp(
 		config.Config{MaxImageBytes: 1 << 20, APIKeys: []string{"secret"}},
@@ -235,6 +292,20 @@ func TestCensorRequiresAPIKeyWhenConfigured(t *testing.T) {
 	status, data := doRequest(t, app, http.MethodPost, "/pic/censor", censorBody(t, payload, nil))
 	if status != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401; body: %s", status, data)
+	}
+}
+
+func TestCensorMapsFrameTooLargeTo413(t *testing.T) {
+	app := NewApp(
+		config.Config{MaxImageBytes: 1 << 20, MaxImagePixels: 10},
+		&fakeAnalyzer{analysis: annotatedAnalysis()},
+		nil,
+		testLogger(),
+	)
+	payload := base64.StdEncoding.EncodeToString(testImage(t, 64, 64))
+	status, data := doRequest(t, app, http.MethodPost, "/pic/censor", censorBody(t, payload, nil))
+	if status != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413; body: %s", status, data)
 	}
 }
 

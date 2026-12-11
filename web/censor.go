@@ -75,7 +75,7 @@ func (h *handlers) picCensor(c fiber.Ctx) error {
 		MaxPixels: h.maxImagePixels,
 	})
 	if err != nil {
-		return utils.ReportError(c, err.Error(), fiber.StatusBadRequest)
+		return utils.ReportError(c, err.Error(), analyzeErrorStatus(err))
 	}
 	regions := censorRegions(source, analysis, scope)
 	rendered := censor.Render(source, regions, options)
