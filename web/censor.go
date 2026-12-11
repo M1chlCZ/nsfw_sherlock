@@ -154,7 +154,7 @@ func censorOptions(req censorRequest) (censor.Options, string, string, error) {
 	}
 	format := strings.ToLower(strings.TrimSpace(req.Format))
 	switch format {
-	case "", "png":
+	case "", censorDefaultFormat:
 		format = censorDefaultFormat
 	case "jpeg", "jpg":
 		format = "jpeg"
@@ -170,7 +170,8 @@ func censorOptions(req censorRequest) (censor.Options, string, string, error) {
 }
 
 func censorRegions(source image.Image, analysis engine.Analysis, scope string) []engine.Detection {
-	if scope == "image" || (scope == "auto" && len(analysis.Detections) == 0 && analysis.Verdict == engine.VerdictExplicit) {
+	if scope == "image" ||
+		(scope == "auto" && len(analysis.Detections) == 0 && analysis.Verdict == engine.VerdictExplicit) {
 		bounds := source.Bounds()
 		return []engine.Detection{{
 			Label: "whole image",

@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/gif"
 	"io"
+	"maps"
 	"net/http"
 	"testing"
 	"time"
@@ -21,9 +22,7 @@ import (
 func censorBody(t *testing.T, payload string, extra map[string]any) string {
 	t.Helper()
 	body := map[string]any{"base64": payload}
-	for key, value := range extra {
-		body[key] = value
-	}
+	maps.Copy(body, extra)
 	raw, err := json.Marshal(body)
 	if err != nil {
 		t.Fatalf("encode request: %v", err)
@@ -89,10 +88,10 @@ func TestCensorRedactsDetectedRegion(t *testing.T) {
 	if contentType := response.Header.Get("Content-Type"); contentType != "image/png" {
 		t.Errorf("content type = %q, want image/png", contentType)
 	}
-	if verdict := response.Header.Get("X-NSFW-Verdict"); verdict != engine.VerdictExplicit {
+	if verdict := response.Header.Get("X-Nsfw-Verdict"); verdict != engine.VerdictExplicit {
 		t.Errorf("verdict header = %q, want %q", verdict, engine.VerdictExplicit)
 	}
-	if detections := response.Header.Get("X-NSFW-Detections"); detections != "1" {
+	if detections := response.Header.Get("X-Nsfw-Detections"); detections != "1" {
 		t.Errorf("detections header = %q, want 1", detections)
 	}
 	if cache := response.Header.Get("Cache-Control"); cache != "no-store" {
@@ -121,7 +120,7 @@ func TestCensorAutoRedactsExplicitFrameWithoutDetections(t *testing.T) {
 	if pixel := img.At(0, 0); !isBlack(pixel) {
 		t.Errorf("corner = %v, want black", pixel)
 	}
-	if detections := response.Header.Get("X-NSFW-Detections"); detections != "0" {
+	if detections := response.Header.Get("X-Nsfw-Detections"); detections != "0" {
 		t.Errorf("detections header = %q, want 0", detections)
 	}
 }

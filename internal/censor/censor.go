@@ -177,10 +177,10 @@ func averageColor(img *image.RGBA, rect image.Rectangle) color.RGBA {
 		return color.RGBA{A: 255}
 	}
 	return color.RGBA{
-		R: uint8((red + count/2) / count),
-		G: uint8((green + count/2) / count),
-		B: uint8((blue + count/2) / count),
-		A: uint8((alpha + count/2) / count),
+		R: roundedByte64(red, count),
+		G: roundedByte64(green, count),
+		B: roundedByte64(blue, count),
+		A: roundedByte64(alpha, count),
 	}
 }
 
@@ -213,7 +213,7 @@ func boxBlurHorizontal(img *image.RGBA, radius int) {
 	source := make([]byte, len(img.Pix))
 	copy(source, img.Pix)
 	window := 2*radius + 1
-	for y := 0; y < height; y++ {
+	for y := range height {
 		row := y * img.Stride
 		var red, green, blue, alpha int
 		for offset := -radius; offset <= radius; offset++ {
@@ -223,12 +223,12 @@ func boxBlurHorizontal(img *image.RGBA, radius int) {
 			blue += int(source[index+2])
 			alpha += int(source[index+3])
 		}
-		for x := 0; x < width; x++ {
+		for x := range width {
 			index := row + x*channelCount
-			img.Pix[index] = uint8((red + window/2) / window)
-			img.Pix[index+1] = uint8((green + window/2) / window)
-			img.Pix[index+2] = uint8((blue + window/2) / window)
-			img.Pix[index+3] = uint8((alpha + window/2) / window)
+			img.Pix[index] = roundedByte(red, window)
+			img.Pix[index+1] = roundedByte(green, window)
+			img.Pix[index+2] = roundedByte(blue, window)
+			img.Pix[index+3] = roundedByte(alpha, window)
 			remove := row + clamp(x-radius, 0, width-1)*channelCount
 			add := row + clamp(x+radius+1, 0, width-1)*channelCount
 			red += int(source[add]) - int(source[remove])
@@ -247,7 +247,7 @@ func boxBlurVertical(img *image.RGBA, radius int) {
 	source := make([]byte, len(img.Pix))
 	copy(source, img.Pix)
 	window := 2*radius + 1
-	for x := 0; x < width; x++ {
+	for x := range width {
 		var red, green, blue, alpha int
 		for offset := -radius; offset <= radius; offset++ {
 			index := clamp(offset, 0, height-1)*img.Stride + x*channelCount
@@ -256,12 +256,12 @@ func boxBlurVertical(img *image.RGBA, radius int) {
 			blue += int(source[index+2])
 			alpha += int(source[index+3])
 		}
-		for y := 0; y < height; y++ {
+		for y := range height {
 			index := y*img.Stride + x*channelCount
-			img.Pix[index] = uint8((red + window/2) / window)
-			img.Pix[index+1] = uint8((green + window/2) / window)
-			img.Pix[index+2] = uint8((blue + window/2) / window)
-			img.Pix[index+3] = uint8((alpha + window/2) / window)
+			img.Pix[index] = roundedByte(red, window)
+			img.Pix[index+1] = roundedByte(green, window)
+			img.Pix[index+2] = roundedByte(blue, window)
+			img.Pix[index+3] = roundedByte(alpha, window)
 			remove := clamp(y-radius, 0, height-1)*img.Stride + x*channelCount
 			add := clamp(y+radius+1, 0, height-1)*img.Stride + x*channelCount
 			red += int(source[add]) - int(source[remove])
@@ -274,4 +274,20 @@ func boxBlurVertical(img *image.RGBA, radius int) {
 
 func clamp(value, low, high int) int {
 	return min(max(value, low), high)
+}
+
+func roundedByte(value, count int) uint8 {
+	if count == 0 {
+		return 0
+	}
+	result := (value + count/2) / count
+	return uint8(max(0, min(result, 255)))
+}
+
+func roundedByte64(value, count uint64) uint8 {
+	if count == 0 {
+		return 0
+	}
+	result := (value + count/2) / count
+	return uint8(min(result, 255))
 }
