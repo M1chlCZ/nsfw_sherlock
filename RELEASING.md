@@ -5,10 +5,10 @@ annotated Git tags; the prefix decides which workflow reacts.
 
 | Part | Tag | What the tag does |
 | --- | --- | --- |
-| Server | `v1.6.8` | `release-binaries.yml` and `docker-publish.yml` match `v*`, build the binaries and images, and create the GitHub release. |
-| Python SDK | `sdk-python-v0.1.0` | `sdk-python.yml` matches `sdk-python-v*` and publishes to PyPI. |
-| TypeScript SDK | `sdk-typescript-v0.1.0` | `sdk-typescript.yml` matches `sdk-typescript-v*` and publishes to npm. |
-| Go SDK | `sdk/go/v0.1.0` | No workflow. The Go module proxy reads the tag for the `sdk/go` submodule; the module path is `github.com/M1chlCZ/nsfw_sherlock/sdk/go`. |
+| Server | `v1.7.0` | `release-binaries.yml` and `docker-publish.yml` match `v*`, build the binaries and images, and create the GitHub release. |
+| Python SDK | `sdk-python-v0.1.1` | `sdk-python.yml` matches `sdk-python-v*` and publishes to PyPI. |
+| TypeScript SDK | `sdk-typescript-v0.1.1` | `sdk-typescript.yml` matches `sdk-typescript-v*` and publishes to npm. |
+| Go SDK | `sdk/go/v0.1.1` | No workflow. The Go module proxy reads the tag for the `sdk/go` submodule; the module path is `github.com/M1chlCZ/nsfw_sherlock/sdk/go`. |
 
 ## Rules
 
@@ -28,15 +28,15 @@ annotated Git tags; the prefix decides which workflow reacts.
 ## Commands
 
 ```sh
-git tag -a v1.6.8 -m "v1.6.8"
-git tag -a sdk-python-v0.1.0 -m "sdk-python-v0.1.0"
-git tag -a sdk-typescript-v0.1.0 -m "sdk-typescript-v0.1.0"
-git tag -a sdk/go/v0.1.0 -m "sdk/go/v0.1.0"
+git tag -a v1.7.0 -m "v1.7.0"
+git tag -a sdk-python-v0.1.1 -m "sdk-python-v0.1.1"
+git tag -a sdk-typescript-v0.1.1 -m "sdk-typescript-v0.1.1"
+git tag -a sdk/go/v0.1.1 -m "sdk/go/v0.1.1"
 
-git push origin v1.6.8
-git push origin sdk-python-v0.1.0
-git push origin sdk-typescript-v0.1.0
-git push origin sdk/go/v0.1.0
+git push origin v1.7.0
+git push origin sdk-python-v0.1.1
+git push origin sdk-typescript-v0.1.1
+git push origin sdk/go/v0.1.1
 ```
 
 Check which tags exist:
@@ -49,7 +49,7 @@ git tag --list 'sdk*'
 Check a release:
 
 ```sh
-gh release view v1.6.8
+gh release view v1.7.0
 curl -fsSL https://registry.npmjs.org/nsfw-sherlock
-GOPROXY=https://proxy.golang.org go list -m github.com/M1chlCZ/nsfw_sherlock/sdk/go@v0.1.0
+GOPROXY=https://proxy.golang.org go list -m github.com/M1chlCZ/nsfw_sherlock/sdk/go@v0.1.1
 ```

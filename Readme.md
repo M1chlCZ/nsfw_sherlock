@@ -17,6 +17,7 @@ It has no subscription or per-image API fees. You cover your own hardware and ho
 - **Image checks:** Classify photos and anime, and detect explicit regions. Animated GIFs and videos are sampled across their frames.
 - **Policies:** Pick `strict`, `balanced` or `lenient`, or write per-label thresholds for your product.
 - **Explainable:** See which score crossed which threshold, and get an annotated image with the detecting regions.
+- **Redactable:** Blur, pixelate or black out the detected regions so evidence can be shared safely.
 - **Scan a folder:** Analyze a directory offline and write an HTML review report or JSONL, with policy comparison and labeled evaluation.
 - **SDKs:** Python, TypeScript and Go clients for the HTTP API, each with typed responses and retries.
 - **Optional OCR:** Use Tesseract to detect words in images.
@@ -119,6 +120,7 @@ With `API_KEYS`, every image endpoint requires the key in the `X-API-Key` header
 | `POST /pic/labels` | Probabilities for `drawings`, `hentai`, `neutral`, `porn`, and `sexy` |
 | `POST /pic/analyze` | Full analysis, model scores, region detections, reasons, and elapsed time |
 | `POST /pic/annotate` | PNG or JPEG with detection boxes, labels and a verdict badge |
+| `POST /pic/censor` | PNG or JPEG with the detected regions blurred, pixelated or blacked out |
 | `POST /pic/batch` | One `/pic/check` result per image, up to `BATCH_MAX_IMAGES` |
 | `POST /pic/upload` | Raw image bytes as the request body; the same body as `/pic/check` |
 | `POST /video/check` | Multipart video upload; one analysis per sampled frame and a summary |
@@ -223,6 +225,27 @@ curl -fsS -X POST http://localhost:4000/pic/annotate \
 `maxWidth` is between 320 and 4096 (default 1280). `format` is `png` (default)
 or `jpeg`. Use the response as the moderation preview in a review tool, or
 open it next to the original when a user appeals a decision.
+
+### Censored evidence
+
+`/pic/censor` returns the same evidence with the detected regions redacted, so
+the image can be shared without the reported content. `mode` is `blur`
+(default), `pixelate` or `black`; `scope` is `auto` (default), `detections` or
+`image`; `strength` is 1 to 100 (default 50); `padding` is 0 to 50 percent
+(default 10). `maxWidth` and `format` match `/pic/annotate`.
+
+`scope=auto` redacts the detection boxes and, when no region was detected but
+the verdict is explicit, the whole frame. `scope=detections` redacts boxes
+only; `scope=image` redacts the whole frame. The response headers repeat the
+verdict, score, policy and box count. For an animated GIF it censors the frame
+that produced the verdict. Nothing is stored.
+
+```sh
+curl -fsS -X POST http://localhost:4000/pic/censor \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://example.com/upload.jpg","mode":"blur","scope":"auto"}' \
+  -o evidence-redacted.png
+```
 
 ### Image URLs
 
@@ -408,7 +431,7 @@ Install an NVIDIA driver compatible with CUDA 13.0 and the NVIDIA Container Tool
 Then run the CUDA image:
 
 ```sh
-docker run --gpus all -p 4000:4000 m1chl/nsfw-sherlock:v1.6.8-cuda
+docker run --gpus all -p 4000:4000 m1chl/nsfw-sherlock:v1.7.0-cuda
 ```
 
 This image supports Linux amd64. It includes ONNX Runtime 1.31.1, CUDA 13, and cuDNN.
@@ -526,6 +549,7 @@ with Client("http://localhost:4000", api_key="optional-key") as client:
     analysis = client.analyze(Path("photo.jpg"), policy="strict")
     print(analysis.verdict, analysis.policy, analysis.reasons)
     Path("evidence.png").write_bytes(client.annotate(Path("photo.jpg")))
+    Path("evidence-redacted.png").write_bytes(client.censor(Path("photo.jpg")))
 ```
 
 ### TypeScript
@@ -544,6 +568,8 @@ const analysis = await client.analyze(await readFile("photo.jpg"), {
   policy: "strict",
 });
 console.log(analysis.verdict, analysis.policy);
+const redacted = await client.censor(await readFile("photo.jpg"), { mode: "blur" });
+console.log(redacted.length);
 ```
 
 ### Go
@@ -562,10 +588,30 @@ analysis, err := client.Analyze(
     nsfwsherlock.FromURL("https://example.com/a.jpg"),
     nsfwsherlock.WithPolicy("strict"),
 )
+if err != nil {
+    panic(err)
+}
+redacted, err := client.Censor(
+    context.Background(),
+    nsfwsherlock.FromURL("https://example.com/a.jpg"),
+    nsfwsherlock.WithCensorMode("blur"),
+)
+if err != nil {
+    panic(err)
+}
+fmt.Println(len(redacted))
 ```
 
 The clients live in [sdk/python](sdk/python), [sdk/typescript](sdk/typescript)
 and [sdk/go](sdk/go).
+
+### Postman
+
+Import `postman/nsfw-sherlock.postman_collection.json` and
+`postman/nsfw-sherlock.postman_environment.json`, select the environment, and
+set `baseUrl` (and `apiKey` when the server uses `API_KEYS`). The JSON requests
+take `imageBase64` or a `url`; the upload and video requests need a local file.
+See [postman/README.md](postman/README.md).
 
 ## Build from source
 

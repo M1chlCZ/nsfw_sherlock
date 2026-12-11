@@ -55,6 +55,7 @@ With `API_KEYS`, every image endpoint requires the key in the `X-API-Key` header
 | `POST /pic/labels` | Probabilities for `drawings`, `hentai`, `neutral`, `porn`, and `sexy` |
 | `POST /pic/analyze` | Full analysis, model scores, region detections, reasons, and elapsed time |
 | `POST /pic/annotate` | PNG or JPEG with detection boxes, labels and a verdict badge |
+| `POST /pic/censor` | PNG or JPEG with the detected regions blurred, pixelated or blacked out |
 | `POST /pic/batch` | One `/pic/check` result per image, up to `BATCH_MAX_IMAGES` |
 | `POST /pic/upload` | Raw image bytes as the request body; the same body as `/pic/check` |
 | `POST /video/check` | Multipart video upload; one analysis per sampled frame and a summary |
@@ -91,6 +92,8 @@ Example response from `/pic/analyze`:
 The full analysis includes a `verdict` (`sfw`, `suggestive`, or `explicit`), an `nsfw` score and, for flagged images, a `reasons` array that names each score that crossed its threshold.
 
 `POST /pic/annotate` takes the same request plus `maxWidth` (320..4096) and `format` (`png` or `jpeg`), and returns the annotated image with `X-NSFW-Verdict`, `X-NSFW-Score` and `X-NSFW-Policy` headers. Animated GIFs are sampled across their frames; video scanning covers the whole duration and stops early after an explicit frame.
+
+`POST /pic/censor` takes the same request plus `mode` (`blur`, `pixelate` or `black`), `scope` (`auto`, `detections` or `image`), `strength` (1..100), `padding` (0..50), `maxWidth` and `format`, and returns a redacted image. `scope=auto` censors the detected regions and falls back to the whole frame for an explicit verdict without detections.
 
 The batch endpoint accepts `{"images":[<the request above>, ...]}` and returns one `/pic/check` result per image in `results`. For multipart form data, send one `file` field per image plus an optional `sensitivity` field.
 
@@ -155,7 +158,7 @@ helm install nsfw-sherlock deploy/helm/nsfw-sherlock --set 'auth.apiKeys[0]=repl
 ### NVIDIA · CUDA
 
 Install an NVIDIA driver compatible with CUDA 13.0 and the NVIDIA Container Toolkit.
-CUDA images are tagged with a `-cuda` suffix, for example `v1.6.8-cuda` and `latest-cuda`.
+CUDA images are tagged with a `-cuda` suffix, for example `v1.7.0-cuda` and `latest-cuda`.
 
 ```sh
 docker run --gpus all -p 4000:4000 m1chl/nsfw-sherlock:latest-cuda
