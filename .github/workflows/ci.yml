@@ -190,6 +190,15 @@ jobs:
           test "$status" = "200"
           file /tmp/annotated.png | grep -q 'PNG image data'
 
+      - name: Smoke test /pic/censor
+        run: |
+          payload=$(python3 -c 'import base64,json; print(json.dumps({"base64": base64.b64encode(open("testdata/pic.jpg","rb").read()).decode(), "mode": "black", "maxWidth": 640}))')
+          status=$(curl -sS -o /tmp/censored.png -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "$payload" http://localhost:4000/pic/censor)
+          test "$status" = "200"
+          file /tmp/censored.png | grep -q 'PNG image data'
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"mode":"nope"}' http://localhost:4000/pic/censor)
+          test "$status" = "400"
+
       - name: Smoke test scan
         run: |
           docker cp testdata/pic.jpg nsfw-sherlock:/tmp/pic.jpg

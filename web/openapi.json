@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "NSFW Sherlock API",
-    "version": "1.6.8",
+    "version": "1.7.0",
     "description": "Self-hosted image moderation over HTTP. Analyze photos and anime, detect explicit regions, explain the verdict, annotate evidence, scan folders offline and run batches in the background.",
     "license": {
       "name": "AGPL-3.0",
@@ -281,6 +281,88 @@
               },
               "X-NSFW-Detections": {
                 "description": "Number of detection boxes drawn.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-NSFW-Policy": {
+                "description": "The policy used for the verdict.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/pic/censor": {
+      "post": {
+        "tags": [
+          "Images"
+        ],
+        "operationId": "censorImage",
+        "summary": "Censored evidence image",
+        "description": "Returns the analyzed image with the detected regions blurred, pixelated or filled black. The image is rendered in memory and never stored.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CensorRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The censored image. The verdict and score are repeated in headers.",
+            "headers": {
+              "X-NSFW-Verdict": {
+                "description": "sfw, suggestive or explicit.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "sfw",
+                    "suggestive",
+                    "explicit"
+                  ]
+                }
+              },
+              "X-NSFW-Score": {
+                "description": "The highest score that supports the verdict.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-NSFW-Detections": {
+                "description": "Number of detection boxes in the analysis.",
                 "schema": {
                   "type": "string"
                 }
@@ -907,6 +989,66 @@
           {
             "type": "object",
             "properties": {
+              "maxWidth": {
+                "type": "integer",
+                "minimum": 320,
+                "maximum": 4096,
+                "default": 1280
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "png",
+                  "jpeg"
+                ],
+                "default": "png"
+              }
+            }
+          }
+        ]
+      },
+      "CensorRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PicRequest"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "blur",
+                  "pixelate",
+                  "black"
+                ],
+                "default": "blur",
+                "description": "Redaction effect."
+              },
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "detections",
+                  "image"
+                ],
+                "default": "auto",
+                "description": "auto censors detections and falls back to the whole frame for an explicit verdict without detections; detections censors boxes only; image censors the whole frame."
+              },
+              "strength": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50,
+                "description": "Blur radius or pixel block size."
+              },
+              "padding": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 50,
+                "default": 10,
+                "description": "Box expansion in percent per side."
+              },
               "maxWidth": {
                 "type": "integer",
                 "minimum": 320,

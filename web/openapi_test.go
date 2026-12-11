@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -49,6 +50,7 @@ func TestOpenAPICoversEveryRoute(t *testing.T) {
 		"/pic/labels",
 		"/pic/analyze",
 		"/pic/annotate",
+		"/pic/censor",
 		"/pic/batch",
 		"/pic/upload",
 		"/video/check",
@@ -63,6 +65,88 @@ func TestOpenAPICoversEveryRoute(t *testing.T) {
 	}
 	if len(document.Paths) != len(want) {
 		t.Errorf("OpenAPI document has %d paths, want %d", len(document.Paths), len(want))
+	}
+}
+
+func TestOpenAPIDeclaresCensorOptions(t *testing.T) {
+	var document struct {
+		Info struct {
+			Version string `json:"version"`
+		} `json:"info"`
+		Components struct {
+			Schemas map[string]json.RawMessage `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(openAPIDocument, &document); err != nil {
+		t.Fatalf("OpenAPI document is not valid JSON: %v", err)
+	}
+	if document.Info.Version != "1.7.0" {
+		t.Errorf("info.version = %q, want 1.7.0", document.Info.Version)
+	}
+	raw, ok := document.Components.Schemas["CensorRequest"]
+	if !ok {
+		t.Fatal("CensorRequest schema is missing")
+	}
+	var schema struct {
+		AllOf []struct {
+			Properties map[string]struct {
+				Type    string   `json:"type"`
+				Enum    []string `json:"enum"`
+				Default any      `json:"default"`
+				Minimum *float64 `json:"minimum"`
+				Maximum *float64 `json:"maximum"`
+			} `json:"properties"`
+		} `json:"allOf"`
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatalf("CensorRequest is not valid JSON: %v", err)
+	}
+	if len(schema.AllOf) != 2 {
+		t.Fatalf("CensorRequest.allOf has %d entries, want 2", len(schema.AllOf))
+	}
+	properties := schema.AllOf[1].Properties
+	cases := []struct {
+		name         string
+		kind         string
+		enum         string
+		minimum      float64
+		maximum      float64
+		hasMin       bool
+		defaultValue any
+	}{
+		{"mode", "string", "blur,pixelate,black", 0, 0, false, "blur"},
+		{"scope", "string", "auto,detections,image", 0, 0, false, "auto"},
+		{"strength", "integer", "", 1, 100, true, float64(50)},
+		{"padding", "integer", "", 0, 50, true, float64(10)},
+		{"maxWidth", "integer", "", 320, 4096, true, float64(1280)},
+		{"format", "string", "png,jpeg", 0, 0, false, "png"},
+	}
+	for _, want := range cases {
+		property, ok := properties[want.name]
+		if !ok {
+			t.Errorf("%s is missing", want.name)
+			continue
+		}
+		if property.Type != want.kind {
+			t.Errorf("%s type = %q, want %q", want.name, property.Type, want.kind)
+		}
+		if want.enum != "" {
+			joined := strings.Join(property.Enum, ",")
+			if joined != want.enum {
+				t.Errorf("%s enum = %q, want %q", want.name, joined, want.enum)
+			}
+		}
+		if want.hasMin {
+			if property.Minimum == nil || *property.Minimum != want.minimum {
+				t.Errorf("%s minimum = %v, want %v", want.name, property.Minimum, want.minimum)
+			}
+			if property.Maximum == nil || *property.Maximum != want.maximum {
+				t.Errorf("%s maximum = %v, want %v", want.name, property.Maximum, want.maximum)
+			}
+		}
+		if property.Default != want.defaultValue {
+			t.Errorf("%s default = %v, want %v", want.name, property.Default, want.defaultValue)
+		}
 	}
 }
 
