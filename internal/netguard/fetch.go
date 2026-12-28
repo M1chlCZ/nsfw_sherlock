@@ -46,20 +46,28 @@ func New(maxBytes int64, allowPrivate bool) *Fetcher {
 		maxBytes = defaultMaxBytes
 	}
 	fetcher := &Fetcher{maxBytes: maxBytes, allowPrivate: allowPrivate}
-	transport := &http.Transport{
-		DialContext:           fetcher.dialContext,
+	fetcher.client = &http.Client{
+		Transport:     fetcher.transport(),
+		Timeout:       defaultTimeout,
+		CheckRedirect: fetcher.checkRedirect,
+	}
+	return fetcher
+}
+
+// NewTransport returns an HTTP transport that checks resolved addresses when dialing.
+func NewTransport(allowPrivate bool) *http.Transport {
+	return (&Fetcher{allowPrivate: allowPrivate}).transport()
+}
+
+func (f *Fetcher) transport() *http.Transport {
+	return &http.Transport{
+		DialContext:           f.dialContext,
 		ForceAttemptHTTP2:     true,
 		TLSHandshakeTimeout:   dialTimeout,
 		ResponseHeaderTimeout: responseHeaderTime,
 		MaxIdleConns:          4,
 		IdleConnTimeout:       30 * time.Second,
 	}
-	fetcher.client = &http.Client{
-		Transport:     transport,
-		Timeout:       defaultTimeout,
-		CheckRedirect: fetcher.checkRedirect,
-	}
-	return fetcher
 }
 
 // Get downloads an image. The result is at most the configured byte limit.

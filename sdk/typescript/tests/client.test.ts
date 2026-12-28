@@ -387,3 +387,109 @@ describe("batch and jobs", () => {
     expect(seen.requests[0].path).toBe("/openapi.json");
   });
 });
+
+describe("video and multipart parity", () => {
+  test("videoCheck sends multipart and parses the result", async () => {
+    const seen = await withServer(() => ({
+      body: {
+        status: "ok",
+        message: "success",
+        summary: {
+          verdict: "explicit",
+          nsfw: 0.9,
+          framesAnalyzed: 1,
+          explicitFrames: 1,
+          suggestiveFrames: 0,
+          worstFrame: { index: 1, timeMs: 0, verdict: "explicit", nsfw: 0.9 },
+          sampledFps: 1,
+          earlyExit: true,
+          elapsedMs: 42,
+        },
+        frames: [
+          { index: 1, timeMs: 0, analysis: { verdict: "explicit", nsfw: 0.9 } },
+        ],
+      },
+    }));
+    const client = new Client({ baseUrl: seen.baseUrl });
+    const result = await client.videoCheck(new Uint8Array([1, 2, 3]), "clip.mp4", {
+      sensitivity: 1.5,
+      policy: "strict",
+    });
+    expect(result.summary.verdict).toBe("explicit");
+    expect(result.summary.worstFrame?.index).toBe(1);
+    expect(result.frames[0].analysis.nsfw).toBe(0.9);
+    expect(seen.requests[0].path).toBe("/video/check");
+    expect(seen.requests[0].headers["content-type"]).toMatch(
+      /^multipart\/form-data; boundary=/,
+    );
+    const body = seen.requests[0].body.toString("latin1");
+    expect(body).toContain('name="file"; filename="clip.mp4"');
+    expect(body).toContain('name="sensitivity"');
+    expect(body).toContain("1.5");
+    expect(body).toContain('name="policy"');
+    expect(body).toContain("strict");
+  });
+
+  test("batchMultipart sends local files and shared options", async () => {
+    const seen = await withServer(() => ({
+      body: {
+        status: "ok",
+        message: "success",
+        results: [
+          { status: "ok", message: "success", nsfwPic: false, nsfwText: false },
+        ],
+      },
+    }));
+    const client = new Client({ baseUrl: seen.baseUrl });
+    const results = await client.batchMultipart(
+      [new Uint8Array([1]), new Uint8Array([2])],
+      { filenames: ["a.jpg", "b.jpg"], sensitivity: 2, policy: "lenient" },
+    );
+    expect(results[0].check?.nsfwPic).toBe(false);
+    const body = seen.requests[0].body.toString("latin1");
+    expect(body.match(/name="file"/g)).toHaveLength(2);
+    expect(body).toContain('filename="a.jpg"');
+    expect(body).toContain('filename="b.jpg"');
+    expect(body).toContain('name="sensitivity"');
+    expect(body).toContain("2");
+    expect(body).toContain('name="policy"');
+    expect(body).toContain("lenient");
+  });
+
+  test("waitJob polls until a terminal state", async () => {
+    let calls = 0;
+    const seen = await withServer(() => {
+      calls += 1;
+      return {
+        body: {
+          status: "ok",
+          message: "success",
+          job: {
+            id: "j1",
+            kind: "batch",
+            state: calls === 1 ? "queued" : "done",
+            createdAt: "now",
+          },
+        },
+      };
+    });
+    const client = new Client({ baseUrl: seen.baseUrl });
+    const job = await client.waitJob("j1", { timeoutMs: 1000, pollIntervalMs: 1 });
+    expect(job.state).toBe("done");
+    expect(calls).toBe(2);
+  });
+
+  test("waitJob rejects on timeout", async () => {
+    const seen = await withServer(() => ({
+      body: {
+        status: "ok",
+        message: "success",
+        job: { id: "j1", kind: "batch", state: "queued", createdAt: "now" },
+      },
+    }));
+    const client = new Client({ baseUrl: seen.baseUrl });
+    await expect(
+      client.waitJob("j1", { timeoutMs: 5, pollIntervalMs: 1 }),
+    ).rejects.toThrow("timed out waiting for job j1");
+  });
+});

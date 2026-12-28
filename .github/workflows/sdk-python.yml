@@ -19,6 +19,17 @@ jobs:
         with:
           python-version: "3.13"
 
+      - name: Verify package version
+        if: github.ref_type == 'tag'
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME#sdk-python-v}"
+          package_version=$(python3 -c 'import tomllib; print(tomllib.load(open("sdk/python/pyproject.toml", "rb"))["project"]["version"])')
+          if [ "$package_version" != "$version" ]; then
+            echo "tag $GITHUB_REF_NAME does not match package version $package_version" >&2
+            exit 1
+          fi
+
       - name: Install
         run: pip install -e "./sdk/python[dev]"
 

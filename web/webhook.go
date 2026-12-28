@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"nsfw_sherlock/config"
+	"nsfw_sherlock/internal/netguard"
 )
 
 const (
@@ -74,7 +75,8 @@ func newWebhookSender(cfg config.Config, log *slog.Logger) *webhookSender {
 	attempts := max(cfg.WebhookRetries+1, 1)
 	return &webhookSender{
 		client: &http.Client{
-			Timeout: timeout,
+			Transport: netguard.NewTransport(cfg.WebhookPrivate),
+			Timeout:   timeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},

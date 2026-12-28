@@ -1,3 +1,6 @@
+{{- if or (ne (int .Values.replicaCount) 1) .Values.autoscaling.enabled }}
+{{- fail "replicaCount must be 1 and autoscaling must be disabled while jobs, cache and rate limits are process-local" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -69,23 +72,41 @@ spec:
                   key: webhook-secret
             {{- end }}
           startupProbe:
+            {{- if eq (toString .Values.config.APP_ENV) "grpc" }}
+            grpc:
+              port: 4000
+              service: proto.NSFW
+            {{- else }}
             httpGet:
               path: /ping
               port: http
+            {{- end }}
             failureThreshold: 30
             periodSeconds: 5
             timeoutSeconds: 3
           livenessProbe:
+            {{- if eq (toString .Values.config.APP_ENV) "grpc" }}
+            grpc:
+              port: 4000
+              service: proto.NSFW
+            {{- else }}
             httpGet:
               path: /ping
               port: http
+            {{- end }}
             periodSeconds: 10
             timeoutSeconds: 3
             failureThreshold: 6
           readinessProbe:
+            {{- if eq (toString .Values.config.APP_ENV) "grpc" }}
+            grpc:
+              port: 4000
+              service: proto.NSFW
+            {{- else }}
             httpGet:
               path: /ready
               port: http
+            {{- end }}
             periodSeconds: 5
             timeoutSeconds: 3
             failureThreshold: 6

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"nsfw_sherlock/config"
+	"nsfw_sherlock/internal/netguard"
 )
 
 func TestIsPrivateAddress(t *testing.T) {
@@ -63,6 +65,23 @@ func TestWebhookValidate(t *testing.T) {
 	sender = newWebhookSender(config.Config{WebhookPrivate: true}, testLogger())
 	if err := sender.validate(t.Context(), "http://127.0.0.1:9000/hook"); err != nil {
 		t.Errorf("validate() rejected a loopback address with WEBHOOK_ALLOW_PRIVATE: %v", err)
+	}
+}
+
+func TestWebhookDialGuardRejectsPrivateTargets(t *testing.T) {
+	var calls atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		calls.Add(1)
+	}))
+	defer server.Close()
+
+	sender := newWebhookSender(config.Config{}, testLogger())
+	err := sender.post(t.Context(), server.URL, []byte(`{}`), jobView{ID: "job-1"})
+	if !errors.Is(err, netguard.ErrBlockedTarget) {
+		t.Fatalf("post() error = %v, want ErrBlockedTarget", err)
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("callback calls = %d, want 0", calls.Load())
 	}
 }
 

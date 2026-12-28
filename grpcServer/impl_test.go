@@ -87,8 +87,18 @@ func encodePayload(t *testing.T) string {
 
 func newTestClient(t *testing.T, analyzer Analyzer, checker TextChecker) grpcModels.NSFWClient {
 	t.Helper()
+	return newTestClientWithAPIKeys(t, analyzer, checker, nil)
+}
+
+func newTestClientWithAPIKeys(
+	t *testing.T,
+	analyzer Analyzer,
+	checker TextChecker,
+	apiKeys []string,
+) grpcModels.NSFWClient {
+	t.Helper()
 	lis := bufconn.Listen(1 << 20)
-	server := grpc.NewServer(grpc.ChainUnaryInterceptor(unaryInterceptors(testLogger())...))
+	server := grpc.NewServer(grpc.ChainUnaryInterceptor(unaryInterceptors(testLogger(), apiKeys)...))
 	grpcModels.RegisterNSFWServer(server, NewServer(analyzer, checker, testLogger()))
 	go func() { _ = server.Serve(lis) }()
 	t.Cleanup(server.Stop)

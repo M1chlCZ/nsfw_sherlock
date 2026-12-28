@@ -17,6 +17,7 @@ from .models import (
     Job,
     JobList,
     LabelsResult,
+    VideoResult,
 )
 
 __all__ = ["Client", "ImageInput", "NSFWSherlockError", "RateLimitError"]
@@ -24,7 +25,7 @@ __all__ = ["Client", "ImageInput", "NSFWSherlockError", "RateLimitError"]
 ImageInput = bytes | bytearray | memoryview | str | Path
 
 _RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
-_USER_AGENT = "nsfw-sherlock-python/0.1.1"
+_USER_AGENT = "nsfw-sherlock-python/0.2.0"
 
 
 class NSFWSherlockError(Exception):
@@ -211,14 +212,36 @@ class Client:
             raise ValueError("sources must not be empty")
         images = [self._payload(source, None, sensitivity, policy) for source in sources]
         response = self._request("POST", "/pic/batch", json={"images": images})
-        document = self._document(response)
-        results: list[CheckResult | ErrorResult] = []
-        for item in document.get("results") or []:
-            if item.get("hasError") or item.get("status") == "FAIL":
-                results.append(ErrorResult.from_dict(item))
+        return self._batch_results(self._document(response))
+
+    def batch_multipart(
+        self,
+        sources: Sequence[bytes | bytearray | memoryview | Path],
+        *,
+        sensitivity: float | None = None,
+        policy: str | None = None,
+    ) -> list[CheckResult | ErrorResult]:
+        """Check local images using the multipart batch endpoint."""
+        if not sources:
+            raise ValueError("sources must not be empty")
+        files = []
+        for index, source in enumerate(sources):
+            if isinstance(source, Path):
+                filename = source.name
+                data = source.read_bytes()
+            elif isinstance(source, (bytes, bytearray, memoryview)):
+                filename = f"image-{index}"
+                data = bytes(source)
             else:
-                results.append(CheckResult.from_dict(item))
-        return results
+                raise TypeError("multipart sources must be bytes or Path objects")
+            files.append(("file", (filename, data, "application/octet-stream")))
+        response = self._request(
+            "POST",
+            "/pic/batch",
+            data=self._multipart_options(sensitivity, policy),
+            files=files,
+        )
+        return self._batch_results(self._document(response))
 
     def upload(
         self,
@@ -270,13 +293,9 @@ class Client:
         """Start a background video job from a local file."""
 
         file_path = Path(path)
-        data: dict[str, str] = {}
+        data = self._multipart_options(sensitivity, policy)
         if callback_url:
             data["callbackUrl"] = callback_url
-        if sensitivity is not None:
-            data["sensitivity"] = str(sensitivity)
-        if policy:
-            data["policy"] = policy
         response = self._request(
             "POST",
             "/jobs",
@@ -285,11 +304,56 @@ class Client:
         )
         return self._job(response)
 
+    def video_check(
+        self,
+        path: str | Path,
+        *,
+        sensitivity: float | None = None,
+        policy: str | None = None,
+    ) -> VideoResult:
+        """Analyze a local video synchronously."""
+        file_path = Path(path)
+        response = self._request(
+            "POST",
+            "/video/check",
+            data=self._multipart_options(sensitivity, policy),
+            files={
+                "file": (
+                    file_path.name,
+                    file_path.read_bytes(),
+                    "application/octet-stream",
+                )
+            },
+        )
+        return VideoResult.from_dict(self._document(response))
+
     def get_job(self, job_id: str) -> Job:
         """Fetch one background job."""
 
         response = self._request("GET", f"/jobs/{job_id}")
         return self._job(response)
+
+    def wait_job(
+        self,
+        job_id: str,
+        *,
+        timeout: float = 30.0,
+        poll_interval: float = 0.1,
+    ) -> Job:
+        """Poll a job until it reaches a terminal state or the timeout expires."""
+        if timeout <= 0:
+            raise ValueError("timeout must be positive")
+        if poll_interval <= 0:
+            raise ValueError("poll_interval must be positive")
+        deadline = time.monotonic() + timeout
+        while True:
+            job = self.get_job(job_id)
+            if job.state in {"done", "failed", "canceled"}:
+                return job
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise NSFWSherlockError(f"timed out waiting for job {job_id}")
+            time.sleep(min(poll_interval, remaining))
 
     def list_jobs(self, *, state: str | None = None, limit: int | None = None) -> JobList:
         """List kept jobs, newest first."""
@@ -315,6 +379,23 @@ class Client:
 
         response = self._request("GET", "/openapi.json")
         return self._document(response)
+
+    @staticmethod
+    def _batch_results(document: Mapping[str, Any]) -> list[CheckResult | ErrorResult]:
+        results: list[CheckResult | ErrorResult] = []
+        for item in document.get("results") or []:
+            if item.get("hasError") or item.get("status") == "FAIL":
+                results.append(ErrorResult.from_dict(item))
+            else:
+                results.append(CheckResult.from_dict(item))
+        return results
+
+    def _multipart_options(
+        self,
+        sensitivity: float | None,
+        policy: str | None,
+    ) -> dict[str, str]:
+        return {key: str(value) for key, value in self._params(sensitivity, policy).items()}
 
     def _payload(
         self,

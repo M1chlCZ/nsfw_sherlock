@@ -50,13 +50,13 @@ ARG TARGETARCH
 ARG ORT_VARIANT=cpu
 ARG ORT_PROVIDER=cpu
 ARG DEFAULT_PROFILE=balanced
-ARG ORT_VERSION=1.31.1
-ARG ORT_WHEEL_AMD64=https://files.pythonhosted.org/packages/eb/27/c6a823bac55b2977bea2027c3ec9393a2c1002cb9a09eb40354563e02730/onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_x86_64.whl
-ARG ORT_WHEEL_ARM64=https://files.pythonhosted.org/packages/ba/e4/1ed1a7a5f4702d899091fa2b976d377995250c307326ec8dc9ae6378aa13/onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_aarch64.whl
-ARG ORT_WHEEL_CUDA13=https://files.pythonhosted.org/packages/22/97/9531b4d9e566cf2a0f04b4b5c26a3bc0ef2e2e0b6bc943a02c0eead98cf7/onnxruntime_gpu-1.31.1-cp312-cp312-manylinux_2_28_x86_64.whl
-ARG ORT_SHA256_AMD64=1f3dea47f2f0e5117c2404cea7d21fd253ae7836a3bf167a501cdfbb2600d536
-ARG ORT_SHA256_ARM64=0b9a492176886992e0e875f06bc0367e333f5fff11711a2d642e18b02f3009cc
-ARG ORT_SHA256_CUDA13=05d548956197b9d01f59b625de740e0d6be3593f874e241a12dc0362650ecdf7
+ARG ORT_VERSION=1.32.0
+ARG ORT_WHEEL_AMD64=https://files.pythonhosted.org/packages/a3/81/55845186c20cba59f614991f4065dea148e48eeb9749893768c85ce64327/onnxruntime-1.32.0-cp312-cp312-manylinux_2_28_x86_64.whl
+ARG ORT_WHEEL_ARM64=https://files.pythonhosted.org/packages/4a/8f/1e43fb994513c7c7a9c6965272ef89d963c1bd4080993a6267bf913701d1/onnxruntime-1.32.0-cp312-cp312-manylinux_2_28_aarch64.whl
+ARG ORT_WHEEL_CUDA13=https://files.pythonhosted.org/packages/ce/8b/c48e90baf9b9389c4c709dae202938e03a01c7ffc792888bafcf60e9a6b6/onnxruntime_gpu-1.32.0-cp312-cp312-manylinux_2_28_x86_64.whl
+ARG ORT_SHA256_AMD64=99e1074c4b2197accd5073052a465361be17b89c093b8ffb6e6bd8f986c52df8
+ARG ORT_SHA256_ARM64=e36c187006e7a7c8b8d6d57f1a209dd63f52430dca6c282b177718ad6b841054
+ARG ORT_SHA256_CUDA13=09637f3e38a1addc308dec5ef825a36eeb786e9615f45ec76aa29909df5cdd36
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \

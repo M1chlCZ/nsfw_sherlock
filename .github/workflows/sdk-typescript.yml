@@ -20,6 +20,18 @@ jobs:
         with:
           node-version: "24"
 
+      - name: Verify package version
+        if: github.ref_type == 'tag'
+        working-directory: sdk/typescript
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME#sdk-typescript-v}"
+          package_version="$(node -p "require('./package.json').version")"
+          if [ "$package_version" != "$version" ]; then
+            echo "tag $GITHUB_REF_NAME does not match package version $package_version" >&2
+            exit 1
+          fi
+
       - name: Install
         working-directory: sdk/typescript
         run: npm ci

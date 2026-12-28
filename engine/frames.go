@@ -37,6 +37,9 @@ func isGIF(data []byte) bool {
 }
 
 func decodeGIFFrames(data []byte, limits Limits) ([]decodedFrame, int, error) {
+	if err := validateGIFFrames(data, limits); err != nil {
+		return nil, 0, err
+	}
 	animation, err := gif.DecodeAll(bytes.NewReader(data))
 	if err != nil {
 		return nil, 0, fmt.Errorf("%w: %w", ErrUnsupportedImage, err)
@@ -44,6 +47,9 @@ func decodeGIFFrames(data []byte, limits Limits) ([]decodedFrame, int, error) {
 	total := len(animation.Image)
 	if total == 0 {
 		return nil, 0, fmt.Errorf("%w: the GIF has no frames", ErrUnsupportedImage)
+	}
+	if err := validateDecodedGIFFrames(animation, limits); err != nil {
+		return nil, 0, err
 	}
 	canvasWidth, canvasHeight := gifCanvasSize(animation)
 	if canvasWidth <= 0 || canvasHeight <= 0 {

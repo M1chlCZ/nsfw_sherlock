@@ -45,17 +45,19 @@ func WithRetries(retries int) Option {
 type CallOption func(*callOptions)
 
 type callOptions struct {
-	sensitivity    *float64
-	policy         string
-	callbackURL    string
-	maxWidth       *int
-	imageFormat    string
-	censorMode     string
-	censorScope    string
-	censorStrength *int
-	censorPadding  *int
-	jobState       string
-	jobLimit       *int
+	sensitivity     *float64
+	policy          string
+	callbackURL     string
+	maxWidth        *int
+	imageFormat     string
+	censorMode      string
+	censorScope     string
+	censorStrength  *int
+	censorPadding   *int
+	jobState        string
+	jobLimit        *int
+	jobWaitTimeout  time.Duration
+	jobPollInterval time.Duration
 }
 
 // WithSensitivity sets the analysis sensitivity, between 0.1 and 10.
@@ -132,6 +134,20 @@ func WithJobState(state string) CallOption {
 func WithJobLimit(limit int) CallOption {
 	return func(options *callOptions) {
 		options.jobLimit = &limit
+	}
+}
+
+// WithJobWaitTimeout sets the overall WaitJob timeout. Zero uses the default.
+func WithJobWaitTimeout(timeout time.Duration) CallOption {
+	return func(options *callOptions) {
+		options.jobWaitTimeout = timeout
+	}
+}
+
+// WithJobPollInterval sets the delay between WaitJob polls. Zero uses the default.
+func WithJobPollInterval(interval time.Duration) CallOption {
+	return func(options *callOptions) {
+		options.jobPollInterval = interval
 	}
 }
 

@@ -14,9 +14,13 @@ from .models import (
     LabelsResult,
     ModelInfo,
     Reason,
+    VideoFrame,
+    VideoResult,
+    VideoSummary,
+    VideoWorstFrame,
 )
 
-__version__ = "0.1.1"
+__version__ = "0.2.0"
 
 __all__ = [
     "Analysis",
@@ -35,5 +39,9 @@ __all__ = [
     "NSFWSherlockError",
     "RateLimitError",
     "Reason",
+    "VideoFrame",
+    "VideoResult",
+    "VideoSummary",
+    "VideoWorstFrame",
     "__version__",
 ]

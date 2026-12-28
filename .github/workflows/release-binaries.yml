@@ -8,8 +8,13 @@ permissions:
   contents: write
 
 jobs:
+  validate:
+    name: Validate release
+    uses: ./.github/workflows/ci.yml
+
   build:
     name: Build ${{ matrix.os }} ${{ matrix.arch }}
+    needs: validate
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -26,6 +31,16 @@ jobs:
             arch: arm64
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Verify release version
+        run: |
+          set -eu
+          version="$(tr -d '[:space:]' < VERSION)"
+          if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "tag $GITHUB_REF_NAME does not match VERSION $version" >&2
+            exit 1
+          fi
+          python3 scripts/check-version.py
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:

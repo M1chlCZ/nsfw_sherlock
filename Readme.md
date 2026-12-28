@@ -69,7 +69,7 @@ The same binary has an offline `scan` command; see [Scan a folder](#scan-a-folde
 ## Deploy on Kubernetes
 
 The [Helm chart](deploy/helm/nsfw-sherlock) deploys the CPU image with
-probes, a rolling update, resource requests, an optional ingress, autoscaling,
+probes, a rolling update, resource requests, an optional ingress,
 a PodDisruptionBudget and a Secret for API keys:
 
 ```sh
@@ -85,8 +85,10 @@ Use `--set-json` for numeric policy values.
 
 Set `config.ORT_PROVIDER=cuda`, add `nvidia.com/gpu` to
 `resources.limits`, and select a GPU node with `nodeSelector` for the CUDA
-image. The chart defaults to two replicas and no API keys; set a key before
-exposing the service.
+image. The chart defaults to one replica and no API keys. Jobs, results, cache
+and rate limits are process-local. The chart rejects `replicaCount` values other
+than 1 and `autoscaling.enabled=true` until shared state is available. Set a key
+before exposing the service.
 
 ## API
 
@@ -151,6 +153,9 @@ curl -fsS -F "file=@first.jpg" -F "file=@second.jpg" -F "sensitivity=1.5" \
 ```
 
 When `CACHE_ENTRIES` is greater than 0, the service stores responses for identical image bytes and returns them again without running the models.
+
+GIF decoding accepts at most 240 frames. When `MAX_IMAGE_PIXELS` is positive,
+the cumulative decoded-pixel budget is eight times that value.
 
 ### Verdict reasons
 
@@ -306,6 +311,9 @@ The service answers 202 with a job id. Poll `GET /jobs/{id}` for the state
 (`queued`, `running`, `done`, `failed` or `canceled`) and the result.
 `DELETE /jobs/{id}` cancels a queued job or a running analysis.
 
+Jobs and results stay in process memory. A restart removes them. Separate
+replicas do not share job state.
+
 ### Job callbacks
 
 Add `callbackUrl` to a batch job, or a `callbackUrl` form field to a video
@@ -334,7 +342,8 @@ signature is `sha256=` followed by the hex HMAC-SHA256 of
 Callbacks retry on network errors and non-2xx answers. `WEBHOOK_RETRIES` sets
 the number of retries after the first attempt, and `WEBHOOK_TIMEOUT_SECONDS`
 bounds each attempt. Redirects are not followed. Private, loopback, and
-link-local addresses are rejected unless `WEBHOOK_ALLOW_PRIVATE=true`.
+link-local addresses are rejected unless `WEBHOOK_ALLOW_PRIVATE=true`. The
+service checks the resolved address again when it opens the connection.
 
 `GET /jobs` lists the kept jobs newest first. Pass `state` to filter
 (`queued`, `running`, `done`, `failed` or `canceled`) and `limit` to cap the
@@ -365,8 +374,12 @@ and `nsfw_job_duration_seconds`. Callback delivery counters are
 
 The gRPC service exposes `Detect`, `DetectLabels`, and `Analyze`. The request
 messages carry the same `policy` field as HTTP, and `Analyze` returns the
-selected policy plus the verdict `reasons`. It also serves the standard gRPC
-health service and server reflection.
+selected policy plus the verdict `reasons`. When `API_KEYS` is set, these unary
+RPCs require the same key in `x-api-key` metadata. Health checks and server
+reflection do not require a key.
+
+The server uses plaintext gRPC. It refuses to start when `RATE_LIMIT_RPM` is
+greater than 0. Use a reverse proxy for TLS and rate limiting.
 The [service definition](proto/nsfw.proto) contains the request and response types.
 
 ## Scan a folder
@@ -431,22 +444,24 @@ Install an NVIDIA driver compatible with CUDA 13.0 and the NVIDIA Container Tool
 Then run the CUDA image:
 
 ```sh
-docker run --gpus all -p 4000:4000 m1chl/nsfw-sherlock:v1.7.0-cuda
+docker run --gpus all -p 4000:4000 m1chl/nsfw-sherlock:v1.8.0-cuda
 ```
 
-This image supports Linux amd64. It includes ONNX Runtime 1.31.1, CUDA 13, and cuDNN.
+This image supports Linux amd64. It includes ONNX Runtime 1.32.0, CUDA 13, and cuDNN.
 `ORT_DEVICE_ID` selects the GPU index, with `0` as the default.
 
 ### AMD · ROCm / MIGraphX
 
-Install ROCm and a MIGraphX-enabled ONNX Runtime 1.29.0 shared library.
+Install ROCm and a MIGraphX-enabled ONNX Runtime shared library compatible
+with ORT API 31.
 Set `ORT_PROVIDER=rocm`.
 Point `ORT_LIB` to that library.
 Keep the provider libraries beside it.
 Add the ROCm dependencies to the library search path.
 
-The `rocm` value is an alias for `migraphx`. The Go binding requires ORT API 29.
-Older runtimes are incompatible. This project does not publish an AMD image.
+The `rocm` value is an alias for `migraphx`. The current Go binding requests
+ORT API 31; use a library built for that API. This project does not publish an
+AMD image.
 The [MIGraphX guide](https://onnxruntime.ai/docs/build/eps.html#migraphx) describes the runtime build.
 
 ### NVIDIA · TensorRT
@@ -477,8 +492,8 @@ The v1.0.5 Linux amd64 binary passed a physical CUDA test on an RTX 5070 Ti unde
 | `ORT_PROVIDER` | `cpu` | `cpu`, `cuda`, `migraphx`, `tensorrt`, or `openvino`. `rocm` aliases `migraphx`. |
 | `ORT_DEVICE_ID` | `0` | GPU index |
 | `OCR_ENABLED` | `true` | Text detection. Requires a build with OCR support. |
-| `API_KEYS` | (none) | Comma-separated keys for the `X-API-Key` header. Empty disables the check. |
-| `RATE_LIMIT_RPM` | `0` | Requests per minute for each key or IP. `0` disables the limit. |
+| `API_KEYS` | (none) | Comma-separated keys for the HTTP `X-API-Key` header and gRPC `x-api-key` metadata. Empty disables the check. |
+| `RATE_LIMIT_RPM` | `0` | HTTP requests per minute for each key or IP. `0` disables the limit. gRPC refuses to start when this is greater than 0; use a proxy. |
 | `URL_ALLOW_PRIVATE` | `false` | Allow image URLs on private and loopback addresses |
 
 <details>
@@ -491,7 +506,7 @@ The v1.0.5 Linux amd64 binary passed a physical CUDA test on an RTX 5070 Ti unde
 | `ORT_LIB` | Auto-detected | ONNX Runtime shared library path |
 | `BAD_WORDS_FILE` | Auto-detected | OCR word list. Uses an embedded list as a fallback. |
 | `MAX_IMAGE_BYTES` | `20971520` (20 MiB) | Maximum image size |
-| `MAX_IMAGE_PIXELS` | `50000000` | Maximum decoded pixel count |
+| `MAX_IMAGE_PIXELS` | `50000000` | Maximum decoded pixel count. GIF decoding also has a 240-frame cap and a cumulative budget of eight times this value when it is positive. |
 | `SESSION_POOL_SIZE` | `2` | Sessions per model |
 | `BATCH_MAX_IMAGES` | `4` | Images per `/pic/batch` request (1..64). Raises the request body limit. |
 | `CACHE_ENTRIES` | `0` | Stored responses for identical image bytes. `0` disables the cache. |
@@ -603,7 +618,9 @@ fmt.Println(len(redacted))
 ```
 
 The clients live in [sdk/python](sdk/python), [sdk/typescript](sdk/typescript)
-and [sdk/go](sdk/go).
+and [sdk/go](sdk/go). SDK 0.2.0 adds synchronous video checks, multipart batches
+and polling job waits. Job waits use polling; the clients do not parse
+server-sent events.
 
 ### Postman
 
@@ -650,15 +667,17 @@ go build -tags ocr .
 Run the tests and lint checks:
 
 ```sh
-go test ./... -count=1 -race
-go test -tags ocr ./... -count=1 -race
+go test -mod=readonly ./... -count=1 -race
+go test -mod=readonly -tags ocr ./... -count=1 -race
+go vet -mod=readonly ./...
 golangci-lint run
 golangci-lint run --build-tags ocr
-PARITY_REQUIRE=1 go test ./engine -run TestParity
+PARITY_REQUIRE=1 go test -mod=readonly ./engine -run TestParity
+python3 scripts/check-version.py
 ```
 
 The OCR tests require Tesseract. The parity tests require the models and ONNX Runtime.
-CI also runs `go vet`, `govulncheck`, a Docker smoke test that covers `/pic/annotate`, policy requests and `scan`, a Helm lint job and the Python SDK tests.
+CI also runs `go vet`, `govulncheck`, Docker smoke tests for HTTP, API keys, jobs, server-sent events and video, Helm chart checks, and SDK tests.
 Release jobs require successful CI checks before they publish images.
 The [lint configuration](.golangci.yml) adapts the [Golden config](https://github.com/maratori/golangci-lint-config).
 

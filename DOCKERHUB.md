@@ -99,9 +99,12 @@ The batch endpoint accepts `{"images":[<the request above>, ...]}` and returns o
 
 When `CACHE_ENTRIES` is greater than 0, the service stores responses for identical image bytes and returns them again without running the models.
 
+GIF decoding accepts at most 240 frames. When `MAX_IMAGE_PIXELS` is positive,
+the cumulative decoded-pixel budget is eight times that value.
+
 Send a video as a multipart `file` field to `/video/check`; the response holds one analysis per sampled frame and a summary. The image endpoints also accept raw bytes at `/pic/upload`. The Docker image includes ffmpeg.
 
-Large batches and videos can run in the background through `/jobs`: submit, poll `GET /jobs/{id}` for the state and result, and cancel with `DELETE /jobs/{id}`. `GET /jobs` lists the kept jobs with state counts, and `GET /jobs/{id}/events` streams the changes with server-sent events. `JOB_WORKERS`, `JOB_MAX_ENTRIES`, and `JOB_TTL_SECONDS` set the worker count, queue size, and result lifetime; the defaults are 2 workers, 64 jobs, and ten minutes. Add `callbackUrl` to the job request to receive the result as an HMAC-signed webhook when the job ends; `WEBHOOK_SECRET`, `WEBHOOK_RETRIES`, and `WEBHOOK_TIMEOUT_SECONDS` control signing and delivery.
+Large batches and videos can run in the background through `/jobs`: submit, poll `GET /jobs/{id}` for the state and result, and cancel with `DELETE /jobs/{id}`. `GET /jobs` lists the kept jobs with state counts, and `GET /jobs/{id}/events` streams the changes with server-sent events. `JOB_WORKERS`, `JOB_MAX_ENTRIES`, and `JOB_TTL_SECONDS` set the worker count, queue size, and result lifetime; the defaults are 2 workers, 64 jobs, and ten minutes. Jobs and results stay in process memory. A restart removes them, and separate replicas do not share job state. Add `callbackUrl` to the job request to receive the result as an HMAC-signed webhook when the job ends; `WEBHOOK_SECRET`, `WEBHOOK_RETRIES`, and `WEBHOOK_TIMEOUT_SECONDS` control signing and delivery. Private, loopback and link-local callback targets are rejected unless `WEBHOOK_ALLOW_PRIVATE=true`. The service checks the address again when it opens the connection.
 
 Every response carries an `X-Request-ID` header. JSON logs repeat it as `requestId`. With `RATE_LIMIT_RPM` set, responses also carry `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset`; a 429 adds `Retry-After`.
 
@@ -113,8 +116,12 @@ Errors use this shape:
 
 The gRPC service exposes `Detect`, `DetectLabels`, and `Analyze`. Requests
 carry the same `policy` field as HTTP, and `Analyze` returns the selected
-policy plus the verdict `reasons`. It also serves the standard gRPC health
-service and server reflection.
+policy plus the verdict `reasons`. When `API_KEYS` is set, these unary RPCs
+require the same key in `x-api-key` metadata. Health checks and server
+reflection do not require a key.
+
+The server uses plaintext gRPC. It refuses to start when `RATE_LIMIT_RPM` is
+greater than 0. Use a reverse proxy for TLS and rate limiting.
 The [service definition](https://github.com/M1chlCZ/nsfw_sherlock/blob/main/proto/nsfw.proto) contains the request and response types.
 
 ## SDKs
@@ -126,6 +133,9 @@ pip install nsfw-sherlock
 npm install nsfw-sherlock
 go get github.com/M1chlCZ/nsfw_sherlock/sdk/go
 ```
+
+SDK 0.2.0 adds synchronous video checks, multipart batches and polling job
+waits. Job waits use polling; the clients do not parse server-sent events.
 
 ```python
 from nsfw_sherlock import Client
@@ -153,27 +163,32 @@ flagged files. Use `--no-thumbnails` for a report that is safe to share, and
 helm install nsfw-sherlock deploy/helm/nsfw-sherlock --set 'auth.apiKeys[0]=replace-me'
 ```
 
+The chart defaults to one replica and no API keys. Jobs, results, cache and rate
+limits are process-local. The chart rejects `replicaCount` values other than 1
+and `autoscaling.enabled=true` until shared state is available. Set a key before
+exposing the service.
+
 ## GPU support
 
 ### NVIDIA · CUDA
 
 Install an NVIDIA driver compatible with CUDA 13.0 and the NVIDIA Container Toolkit.
-CUDA images are tagged with a `-cuda` suffix, for example `v1.7.0-cuda` and `latest-cuda`.
+CUDA images are tagged with a `-cuda` suffix, for example `v1.8.0-cuda` and `latest-cuda`.
 
 ```sh
 docker run --gpus all -p 4000:4000 m1chl/nsfw-sherlock:latest-cuda
 ```
 
-This image supports Linux amd64. It includes ONNX Runtime 1.31.1, CUDA 13, and cuDNN.
+This image supports Linux amd64. It includes ONNX Runtime 1.32.0, CUDA 13, and cuDNN.
 `ORT_DEVICE_ID` selects the GPU index, with `0` as the default.
 
 ### AMD · ROCm / MIGraphX
 
-Install ROCm and a MIGraphX-enabled ONNX Runtime 1.29.0 shared library.
+Install ROCm and a MIGraphX-enabled ONNX Runtime shared library compatible with ORT API 31.
 Set `ORT_PROVIDER=rocm` and point `ORT_LIB` to that library.
 Keep the provider libraries beside it and add the ROCm dependencies to the library search path.
 
-The `rocm` value is an alias for `migraphx`. The Go binding requires ORT API 29, so older runtimes are incompatible. This project does not publish an AMD image.
+The `rocm` value is an alias for `migraphx`. The current Go binding requests ORT API 31; use a compatible library. This project does not publish an AMD image.
 
 ### NVIDIA · TensorRT
 
@@ -199,15 +214,15 @@ If the selected provider is unavailable, the service stops at startup. Unsupport
 | `ORT_PROVIDER` | `cpu` | `cpu`, `cuda`, `migraphx`, `tensorrt`, or `openvino`. `rocm` aliases `migraphx`. |
 | `ORT_DEVICE_ID` | `0` | GPU index |
 | `OCR_ENABLED` | `true` | Text detection. Requires a build with OCR support. |
-| `API_KEYS` | (none) | Comma-separated keys for the `X-API-Key` header. Empty disables the check. |
-| `RATE_LIMIT_RPM` | `0` | Requests per minute for each key or IP. `0` disables the limit. |
+| `API_KEYS` | (none) | Comma-separated keys for the HTTP `X-API-Key` header and gRPC `x-api-key` metadata. Empty disables the check. |
+| `RATE_LIMIT_RPM` | `0` | HTTP requests per minute for each key or IP. `0` disables the limit. gRPC refuses to start when this is greater than 0; use a proxy. |
 | `URL_ALLOW_PRIVATE` | `false` | Allow image URLs on private and loopback addresses |
 | `MODELS_DIR` | `./assets/models` | Model directory |
 | `MANIFEST` | `models/manifest.json` | Model manifest |
 | `ORT_LIB` | Auto-detected | ONNX Runtime shared library path |
 | `BAD_WORDS_FILE` | Auto-detected | OCR word list. Uses an embedded list as a fallback. |
 | `MAX_IMAGE_BYTES` | `20971520` (20 MiB) | Maximum image size |
-| `MAX_IMAGE_PIXELS` | `50000000` | Maximum decoded pixel count |
+| `MAX_IMAGE_PIXELS` | `50000000` | Maximum decoded pixel count. GIF decoding also has a 240-frame cap and a cumulative budget of eight times this value when it is positive. |
 | `SESSION_POOL_SIZE` | `2` | Sessions per model |
 | `BATCH_MAX_IMAGES` | `4` | Images per `/pic/batch` request (1..64). Raises the request body limit. |
 | `CACHE_ENTRIES` | `0` | Stored responses for identical image bytes. `0` disables the cache. |

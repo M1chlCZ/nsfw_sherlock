@@ -55,17 +55,25 @@ analysis, err := client.Analyze(context.Background(), image)
 | `Check`, `Labels`, `Analyze` | `POST /pic/check`, `/pic/labels`, `/pic/analyze` |
 | `Annotate` | `POST /pic/annotate`, returns `[]byte` |
 | `Censor` | `POST /pic/censor`, returns `[]byte` |
-| `Batch`, `Upload` | `POST /pic/batch`, `/pic/upload` |
+| `Batch` | `POST /pic/batch` |
+| `BatchMultipart` | Multipart `POST /pic/batch` for local images |
+| `Upload` | `POST /pic/upload` |
+| `VideoCheck` | `POST /video/check`, returns `VideoResult` |
 | `SubmitBatch`, `SubmitVideo` | `POST /jobs` |
 | `GetJob`, `ListJobs`, `CancelJob` | job endpoints |
+| `WaitJob` | Poll `GET /jobs/{id}` until it finishes |
 | `OpenAPI` | `GET /openapi.json` |
 
 Image methods accept `WithSensitivity` (0.1 to 10) and `WithPolicy`. `Annotate`
 accepts `WithMaxWidth` (320 to 4096) and `WithImageFormat` (`png`, `jpeg` or
 `jpg`). `Censor` adds `WithCensorMode` (`blur`, `pixelate`, `black`),
 `WithCensorScope` (`auto`, `detections`, `image`), `WithCensorStrength` (1 to
-100) and `WithCensorPadding` (0 to 50). Jobs accept `WithCallbackURL`;
-`ListJobs` accepts `WithJobState` and `WithJobLimit`.
+100) and `WithCensorPadding` (0 to 50). `BatchMultipart` takes local `Image`
+values with data and no URL. `VideoCheck` takes video bytes and a filename.
+Jobs accept `WithCallbackURL`; `ListJobs` accepts `WithJobState` and
+`WithJobLimit`. `WaitJob` accepts `WithJobWaitTimeout` and
+`WithJobPollInterval`, with defaults of 30 seconds and 100 milliseconds. Job
+waits use polling; the client does not parse server-sent events.
 
 Errors are `*APIError`; a 429 is `*RateLimitError`, which unwraps to the
 underlying `*APIError`. The client retries 429 and 5xx responses up to

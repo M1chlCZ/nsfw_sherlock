@@ -277,3 +277,89 @@ class JobList:
             status=str(data.get("status", "")),
             message=str(data.get("message", "")),
         )
+
+
+@dataclass(frozen=True)
+class VideoWorstFrame:
+    """The frame that produced the strongest video verdict."""
+
+    index: int = 0
+    time_ms: int = 0
+    verdict: str = ""
+    nsfw: float = 0.0
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> VideoWorstFrame:
+        return cls(
+            index=_integer(data.get("index"), 0) or 0,
+            time_ms=_integer(data.get("timeMs"), 0) or 0,
+            verdict=str(data.get("verdict", "")),
+            nsfw=_number(data.get("nsfw")),
+        )
+
+
+@dataclass(frozen=True)
+class VideoSummary:
+    """Aggregate results for a sampled video."""
+
+    verdict: str = ""
+    nsfw: float = 0.0
+    frames_analyzed: int = 0
+    explicit_frames: int = 0
+    suggestive_frames: int = 0
+    worst_frame: VideoWorstFrame | None = None
+    sampled_fps: float | None = None
+    early_exit: bool = False
+    elapsed_ms: int = 0
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> VideoSummary:
+        worst = data.get("worstFrame")
+        sampled_fps = data.get("sampledFps")
+        return cls(
+            verdict=str(data.get("verdict", "")),
+            nsfw=_number(data.get("nsfw")),
+            frames_analyzed=_integer(data.get("framesAnalyzed"), 0) or 0,
+            explicit_frames=_integer(data.get("explicitFrames"), 0) or 0,
+            suggestive_frames=_integer(data.get("suggestiveFrames"), 0) or 0,
+            worst_frame=VideoWorstFrame.from_dict(worst) if worst else None,
+            sampled_fps=_number(sampled_fps) if sampled_fps is not None else None,
+            early_exit=bool(data.get("earlyExit", False)),
+            elapsed_ms=_integer(data.get("elapsedMs"), 0) or 0,
+        )
+
+
+@dataclass(frozen=True)
+class VideoFrame:
+    """One sampled video frame and its analysis."""
+
+    index: int = 0
+    time_ms: int = 0
+    analysis: Analysis = field(default_factory=Analysis)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> VideoFrame:
+        return cls(
+            index=_integer(data.get("index"), 0) or 0,
+            time_ms=_integer(data.get("timeMs"), 0) or 0,
+            analysis=Analysis.from_dict(data.get("analysis") or {}),
+        )
+
+
+@dataclass(frozen=True)
+class VideoResult:
+    """The response from /video/check."""
+
+    status: str = ""
+    message: str = ""
+    summary: VideoSummary = field(default_factory=VideoSummary)
+    frames: tuple[VideoFrame, ...] = ()
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> VideoResult:
+        return cls(
+            status=str(data.get("status", "")),
+            message=str(data.get("message", "")),
+            summary=VideoSummary.from_dict(data.get("summary") or {}),
+            frames=tuple(VideoFrame.from_dict(item) for item in data.get("frames") or []),
+        )

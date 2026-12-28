@@ -6,7 +6,7 @@ MANIFEST="models/manifest.json"
 MODELS_DIR_ARG=""
 FORCE=0
 ORT_ONLY=0
-ORT_VERSION="1.31.1"
+ORT_VERSION="1.32.0"
 ORT_SHA256=""
 PROFILE="${MODEL_PROFILE:-}"
 LIB_DIR="lib"
@@ -31,7 +31,7 @@ Options:
                      (default: $MODELS_DIR when set, otherwise ./assets/models)
   --force            download even when the file is already present
   --ort-only         download ONNX Runtime into ./lib and skip the models
-  --ort-version VER  ONNX Runtime version to download (default: 1.31.1)
+  --ort-version VER  ONNX Runtime version to download (default: 1.32.0)
   --ort-sha256 HEX   SHA-256 of the ONNX Runtime wheel; overrides the
                      pinned digest
   --profile NAME     download only the models in this manifest profile
@@ -50,15 +50,15 @@ Environment:
                      (unset) accepts only absolute https:// URLs.
 
 --ort-only downloads the ONNX Runtime PyPI wheel for the host OS and
-architecture: macOS arm64 and Linux x86_64/aarch64 at 1.31.1, and
-macOS x86_64 (Intel) only at 1.23.2 (use --ort-version 1.23.2). It
+architecture: macOS arm64 and Linux x86_64/aarch64 at 1.32.0 by default,
+and macOS x86_64 (Intel) only at 1.23.2 (use --ort-version 1.23.2). The
+previous 1.31.1 wheels remain available with --ort-version 1.31.1. It
 extracts the libonnxruntime shared libraries and symlinks into ./lib,
 replacing existing files atomically, and verifies that libonnxruntime.dylib
 (macOS) or libonnxruntime.so (Linux) exists. The downloaded archive is
-checked against a pinned SHA-256 digest (1.31.1 on every platform, plus
-1.23.2 for macOS Intel) before extraction; other versions have no pinned
-wheel, so set ORT_LIB to an existing library instead. Re-run with --force
-to replace an existing install.
+checked against a pinned SHA-256 digest before extraction; unlisted versions
+have no pinned wheel, so set ORT_LIB to an existing library instead. Re-run
+with --force to replace an existing install.
 
 Exit status: 0 on success, 1 on download or verification failure, 2 on
 usage errors.
@@ -149,6 +149,21 @@ check_hash() {
 
 pinned_ort() {
   case "$1" in
+    onnxruntime-1.32.0-cp312-cp312-macosx_14_0_arm64.whl)
+      printf '%s\n%s\n' \
+        "https://files.pythonhosted.org/packages/6f/a4/480cd367bc135dd9951c89d461cc6af6be9302cd2ce91e231f6cb0e7ee1b/onnxruntime-1.32.0-cp312-cp312-macosx_14_0_arm64.whl" \
+        "d52510bbbcc880c13b826f7d75cdf33ac5cf0bb864d960000fc29ce73f0cb83e"
+      ;;
+    onnxruntime-1.32.0-cp312-cp312-manylinux_2_28_x86_64.whl)
+      printf '%s\n%s\n' \
+        "https://files.pythonhosted.org/packages/a3/81/55845186c20cba59f614991f4065dea148e48eeb9749893768c85ce64327/onnxruntime-1.32.0-cp312-cp312-manylinux_2_28_x86_64.whl" \
+        "99e1074c4b2197accd5073052a465361be17b89c093b8ffb6e6bd8f986c52df8"
+      ;;
+    onnxruntime-1.32.0-cp312-cp312-manylinux_2_28_aarch64.whl)
+      printf '%s\n%s\n' \
+        "https://files.pythonhosted.org/packages/4a/8f/1e43fb994513c7c7a9c6965272ef89d963c1bd4080993a6267bf913701d1/onnxruntime-1.32.0-cp312-cp312-manylinux_2_28_aarch64.whl" \
+        "e36c187006e7a7c8b8d6d57f1a209dd63f52430dca6c282b177718ad6b841054"
+      ;;
     onnxruntime-1.31.1-cp312-cp312-macosx_14_0_arm64.whl)
       printf '%s\n%s\n' \
         "https://files.pythonhosted.org/packages/0e/f7/cecc0efeeea83bff2f7789ae1b80f27fa0f0210d6d9d66d1f0031a6b5e47/onnxruntime-1.31.1-cp312-cp312-macosx_14_0_arm64.whl" \
@@ -380,7 +395,7 @@ fetch_ort() {
   fi
 
   if ! pinned="$(pinned_ort "$asset")"; then
-    fail "onnxruntime ${ORT_VERSION}: no pinned wheel for $asset; set ORT_LIB to an existing library or pass --ort-version 1.31.1"
+    fail "onnxruntime ${ORT_VERSION}: no pinned wheel for $asset; set ORT_LIB to an existing library or pass --ort-version 1.32.0"
   fi
   url="$(printf '%s\n' "$pinned" | sed -n '1p')"
   sha="${ORT_SHA256:-$(printf '%s\n' "$pinned" | sed -n '2p')}"
@@ -537,7 +552,7 @@ done
 
 case "$ORT_VERSION" in
   "" | *[!0-9.]* | [!0-9]*)
-    printf 'fetch-models: error: invalid --ort-version: %s (expected digits and dots, e.g. 1.31.1)\n' "$ORT_VERSION" >&2
+    printf 'fetch-models: error: invalid --ort-version: %s (expected digits and dots, e.g. 1.32.0)\n' "$ORT_VERSION" >&2
     exit 2
     ;;
 esac

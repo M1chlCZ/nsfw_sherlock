@@ -273,3 +273,116 @@ def test_openapi_contract() -> None:
     for path in ("/pic/check", "/pic/analyze", "/pic/annotate", "/jobs", "/openapi.json"):
         assert path in spec["paths"]
     assert "policy" in spec["components"]["schemas"]["PicRequest"]["properties"]
+
+
+def test_video_check_sends_multipart_and_parses_result(tmp_path: Path) -> None:
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"video-bytes")
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        seen["content_type"] = request.headers.get("Content-Type")
+        seen["body"] = request.content
+        return httpx.Response(
+            200,
+            json={
+                "status": "ok",
+                "message": "success",
+                "summary": {
+                    "verdict": "explicit",
+                    "nsfw": 0.9,
+                    "framesAnalyzed": 1,
+                    "explicitFrames": 1,
+                    "suggestiveFrames": 0,
+                    "worstFrame": {"index": 1, "timeMs": 0, "verdict": "explicit", "nsfw": 0.9},
+                    "sampledFps": 1,
+                    "earlyExit": True,
+                    "elapsedMs": 42,
+                },
+                "frames": [
+                    {"index": 1, "timeMs": 0, "analysis": {"verdict": "explicit", "nsfw": 0.9}}
+                ],
+            },
+        )
+
+    with make_client(handler) as client:
+        result = client.video_check(video, sensitivity=1.5, policy="strict")
+
+    assert result.summary.verdict == "explicit"
+    assert result.summary.worst_frame is not None
+    assert result.summary.worst_frame.index == 1
+    assert result.frames[0].analysis.nsfw == pytest.approx(0.9)
+    assert seen["path"] == "/video/check"
+    assert str(seen["content_type"]).startswith("multipart/form-data; boundary=")
+    body = bytes(seen["body"]).decode("latin1")
+    assert 'name="file"; filename="clip.mp4"' in body
+    assert 'name="sensitivity"' in body and "1.5" in body
+    assert 'name="policy"' in body and "strict" in body
+
+
+def test_batch_multipart_sends_local_files() -> None:
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["content_type"] = request.headers.get("Content-Type")
+        seen["body"] = request.content
+        return httpx.Response(
+            200,
+            json={
+                "status": "ok",
+                "message": "success",
+                "results": [
+                    {"status": "ok", "message": "success", "nsfwPic": False, "nsfwText": False}
+                ],
+            },
+        )
+
+    with make_client(handler) as client:
+        results = client.batch_multipart([b"one", b"two"], sensitivity=2, policy="lenient")
+
+    assert results[0].nsfw_pic is False  # type: ignore[union-attr]
+    assert str(seen["content_type"]).startswith("multipart/form-data; boundary=")
+    body = bytes(seen["body"]).decode("latin1")
+    assert body.count('name="file"') == 2
+    assert 'filename="image-0"' in body and 'filename="image-1"' in body
+    assert 'name="sensitivity"' in body and "2" in body
+    assert 'name="policy"' in body and "lenient" in body
+
+
+def test_wait_job_polls_until_terminal_state() -> None:
+    calls = 0
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        state = "queued" if calls == 1 else "done"
+        return httpx.Response(
+            200,
+            json={
+                "status": "ok",
+                "message": "success",
+                "job": {"id": "job-1", "kind": "batch", "state": state, "createdAt": "now"},
+            },
+        )
+
+    with make_client(handler) as client:
+        job = client.wait_job("job-1", timeout=1, poll_interval=0.001)
+
+    assert job.state == "done"
+    assert calls == 2
+
+
+def test_wait_job_times_out() -> None:
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "status": "ok",
+                "message": "success",
+                "job": {"id": "job-1", "kind": "batch", "state": "queued", "createdAt": "now"},
+            },
+        )
+
+    with make_client(handler) as client, pytest.raises(NSFWSherlockError):
+        client.wait_job("job-1", timeout=0.005, poll_interval=0.001)

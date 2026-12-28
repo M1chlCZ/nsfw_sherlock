@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 )
@@ -80,8 +81,13 @@ func TestOpenAPIDeclaresCensorOptions(t *testing.T) {
 	if err := json.Unmarshal(openAPIDocument, &document); err != nil {
 		t.Fatalf("OpenAPI document is not valid JSON: %v", err)
 	}
-	if document.Info.Version != "1.7.0" {
-		t.Errorf("info.version = %q, want 1.7.0", document.Info.Version)
+	expectedVersion, err := os.ReadFile("../VERSION")
+	if err != nil {
+		t.Fatalf("read VERSION: %v", err)
+	}
+	wantVersion := strings.TrimSpace(string(expectedVersion))
+	if document.Info.Version != wantVersion {
+		t.Errorf("info.version = %q, want %s", document.Info.Version, wantVersion)
 	}
 	raw, ok := document.Components.Schemas["CensorRequest"]
 	if !ok {
@@ -187,5 +193,33 @@ func TestOpenAPIDeclaresTheAPIKeyAndInputs(t *testing.T) {
 	}
 	if document.Components.Schemas["Analysis"].Properties["reasons"] == nil {
 		t.Error("Analysis schema has no reasons")
+	}
+}
+
+func TestOpenAPIUploadDocumentsSensitivityAndTimeout(t *testing.T) {
+	var document openAPIView
+	if err := json.Unmarshal(openAPIDocument, &document); err != nil {
+		t.Fatalf("OpenAPI document is not valid JSON: %v", err)
+	}
+	var upload struct {
+		Post struct {
+			Parameters []struct {
+				Name string `json:"name"`
+			} `json:"parameters"`
+			Responses map[string]json.RawMessage `json:"responses"`
+		} `json:"post"`
+	}
+	if err := json.Unmarshal(document.Paths["/pic/upload"], &upload); err != nil {
+		t.Fatalf("upload path is not valid JSON: %v", err)
+	}
+	parameters := make(map[string]bool, len(upload.Post.Parameters))
+	for _, parameter := range upload.Post.Parameters {
+		parameters[parameter.Name] = true
+	}
+	if !parameters["sensitivity"] || !parameters["policy"] {
+		t.Errorf("upload parameters = %v, want sensitivity and policy", parameters)
+	}
+	if upload.Post.Responses["504"] == nil {
+		t.Error("upload responses have no 504")
 	}
 }

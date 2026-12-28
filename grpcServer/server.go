@@ -2,6 +2,7 @@ package grpcserver
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,6 +19,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health"
 	healthgrpc "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/reflection"
 	"google.golang.org/grpc/status"
 )
@@ -45,6 +47,11 @@ func StartGrpcServer(
 	if log == nil {
 		log = slog.Default()
 	}
+	if cfg.RateLimitRPM > 0 {
+		return errors.New(
+			"grpcServer: RATE_LIMIT_RPM is not supported in grpc mode; use APP_ENV=web or a reverse proxy",
+		)
+	}
 	timeout := gracefulTimeout
 
 	addr := fmt.Sprintf(":%d", cfg.Port)
@@ -60,7 +67,7 @@ func StartGrpcServer(
 		grpc.MaxRecvMsgSize(limit),
 		grpc.MaxSendMsgSize(limit),
 		grpc.MaxConcurrentStreams(maxConcurrentStreams),
-		grpc.ChainUnaryInterceptor(unaryInterceptors(log)...),
+		grpc.ChainUnaryInterceptor(unaryInterceptors(log, cfg.APIKeys)...),
 	)
 	grpcModels.RegisterNSFWServer(server, NewServer(analyzer, checker, log))
 	healthServer := health.NewServer()
@@ -120,11 +127,36 @@ func messageLimitFor(maxImageBytes int64) int {
 	return int(limit)
 }
 
-func unaryInterceptors(log *slog.Logger) []grpc.UnaryServerInterceptor {
-	return []grpc.UnaryServerInterceptor{
-		recoveryInterceptor(log),
-		timeoutInterceptor(),
-		concurrencyInterceptor(),
+func unaryInterceptors(log *slog.Logger, apiKeys []string) []grpc.UnaryServerInterceptor {
+	interceptors := []grpc.UnaryServerInterceptor{recoveryInterceptor(log)}
+	if len(apiKeys) > 0 {
+		interceptors = append(interceptors, apiKeyInterceptor(apiKeys))
+	}
+	return append(interceptors, timeoutInterceptor(), concurrencyInterceptor())
+}
+
+func apiKeyInterceptor(keys []string) grpc.UnaryServerInterceptor {
+	allowed := make(map[[sha256.Size]byte]struct{}, len(keys))
+	for _, key := range keys {
+		allowed[sha256.Sum256([]byte(key))] = struct{}{}
+	}
+	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+		if info.FullMethod == "/grpc.health.v1.Health/Check" {
+			return handler(ctx, req)
+		}
+		md, _ := metadata.FromIncomingContext(ctx)
+		values := md.Get("x-api-key")
+		if len(values) == 0 {
+			return nil, status.Error(codes.Unauthenticated, "missing API key")
+		}
+		if len(values) != 1 {
+			return nil, status.Error(codes.Unauthenticated, "invalid API key")
+		}
+		sum := sha256.Sum256([]byte(values[0]))
+		if _, ok := allowed[sum]; !ok {
+			return nil, status.Error(codes.Unauthenticated, "invalid API key")
+		}
+		return handler(ctx, req)
 	}
 }
 

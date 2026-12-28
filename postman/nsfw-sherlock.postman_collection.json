@@ -4,7 +4,7 @@
     "name": "NSFW Sherlock",
     "description": "Self-hosted NSFW image moderation API.\n\nSet baseUrl and apiKey in the environment. Add imageBase64 for the JSON requests, or replace the base64 field with url. The upload and video requests need a local file selected in the Body tab.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "version": "1.7.0"
+    "version": "1.8.0"
   },
   "auth": {
     "type": "apikey",

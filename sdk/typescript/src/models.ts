@@ -89,6 +89,38 @@ export interface JobList {
   message: string;
 }
 
+export interface VideoWorstFrame {
+  index: number;
+  timeMs: number;
+  verdict: string;
+  nsfw: number;
+}
+
+export interface VideoSummary {
+  verdict: string;
+  nsfw: number;
+  framesAnalyzed: number;
+  explicitFrames: number;
+  suggestiveFrames: number;
+  worstFrame?: VideoWorstFrame;
+  sampledFps?: number;
+  earlyExit: boolean;
+  elapsedMs: number;
+}
+
+export interface VideoFrame {
+  index: number;
+  timeMs: number;
+  analysis: Analysis;
+}
+
+export interface VideoResult {
+  status: string;
+  message: string;
+  summary: VideoSummary;
+  frames: VideoFrame[];
+}
+
 export interface StatusResult {
   status: string;
   message: string;
@@ -244,6 +276,47 @@ export function parseJobList(data: Record<string, unknown>): JobList {
     ),
     status: text(data.status),
     message: text(data.message),
+  };
+}
+
+export function parseVideoWorstFrame(data: Record<string, unknown>): VideoWorstFrame {
+  return {
+    index: integer(data.index) ?? 0,
+    timeMs: integer(data.timeMs) ?? 0,
+    verdict: text(data.verdict),
+    nsfw: number(data.nsfw),
+  };
+}
+
+export function parseVideoSummary(data: Record<string, unknown>): VideoSummary {
+  const sampledFps = number(data.sampledFps, Number.NaN);
+  return {
+    verdict: text(data.verdict),
+    nsfw: number(data.nsfw),
+    framesAnalyzed: integer(data.framesAnalyzed) ?? 0,
+    explicitFrames: integer(data.explicitFrames) ?? 0,
+    suggestiveFrames: integer(data.suggestiveFrames) ?? 0,
+    worstFrame: isRecord(data.worstFrame) ? parseVideoWorstFrame(data.worstFrame) : undefined,
+    sampledFps: Number.isFinite(sampledFps) ? sampledFps : undefined,
+    earlyExit: boolean(data.earlyExit),
+    elapsedMs: integer(data.elapsedMs) ?? 0,
+  };
+}
+
+export function parseVideoFrame(data: Record<string, unknown>): VideoFrame {
+  return {
+    index: integer(data.index) ?? 0,
+    timeMs: integer(data.timeMs) ?? 0,
+    analysis: parseAnalysis(record(data.analysis)),
+  };
+}
+
+export function parseVideoResult(data: Record<string, unknown>): VideoResult {
+  return {
+    status: text(data.status),
+    message: text(data.message),
+    summary: parseVideoSummary(record(data.summary)),
+    frames: list(data.frames).filter(isRecord).map(parseVideoFrame),
   };
 }
 

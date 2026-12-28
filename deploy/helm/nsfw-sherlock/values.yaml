@@ -1,8 +1,10 @@
-replicaCount: 2
+# Jobs, cache and rate limits are process-local. Multi-replica and HPA
+# configurations are rejected until shared state is available.
+replicaCount: 1
 
 image:
   repository: m1chl/nsfw-sherlock
-  # An empty tag uses the chart appVersion with a v prefix, for example v1.7.0.
+  # An empty tag uses the chart appVersion with a v prefix, for example v1.8.0.
   tag: ""
   pullPolicy: IfNotPresent
 
@@ -56,7 +58,7 @@ resources:
 
 autoscaling:
   enabled: false
-  minReplicas: 2
+  minReplicas: 1
   maxReplicas: 6
   targetCPUUtilizationPercentage: 70
 
@@ -108,7 +110,7 @@ webhook:
   secret: ""
   existingSecret: ""
 
-# For the commercial image, set image.tag to v1.7.0-commercial. The image
+# For the commercial image, set image.tag to v1.8.0-commercial. The image
 # default profile is commercial and needs no override.
 #
 # For a GPU node, set config.ORT_PROVIDER=cuda and add the device to the

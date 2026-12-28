@@ -407,19 +407,17 @@ func (m *jobManager) writeMetrics(b *strings.Builder) {
 }
 
 func (m *jobManager) sweepLocked(now time.Time) {
-	for len(m.order) > 0 {
-		id := m.order[0]
+	m.order = slices.DeleteFunc(m.order, func(id string) bool {
 		entry, ok := m.jobs[id]
 		if !ok {
-			m.order = m.order[1:]
-			continue
+			return true
 		}
 		if entry.finished.IsZero() || now.Sub(entry.finished) <= m.ttl {
-			break
+			return false
 		}
 		delete(m.jobs, id)
-		m.order = m.order[1:]
-	}
+		return true
+	})
 }
 
 func newJobID() string {

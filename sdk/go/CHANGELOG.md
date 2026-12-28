@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Add `VideoCheck` for synchronous video analysis with typed results.
+- Add `WaitJob` for polling background jobs until a terminal state.
+- Add `BatchMultipart` for local file uploads.
+
 ## 0.1.1
 
 - Add `Censor` for `POST /pic/censor` with the `WithCensorMode`,

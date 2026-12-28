@@ -76,8 +76,8 @@ func (h *handlers) videoCheck(c fiber.Ctx) error {
 	if err != nil {
 		return utils.ReportError(c, videoNoFile, fiber.StatusBadRequest)
 	}
-	if err := h.rejectOversizedVideo(c, file); err != nil {
-		return err
+	if h.rejectOversizedVideo(c, file) {
+		return nil
 	}
 	sensitivity, ok := sensitivityFromString(c.FormValue("sensitivity"))
 	if !ok {
@@ -249,16 +249,17 @@ func frameVerdictRank(verdict string) int {
 func (h *handlers) rejectOversizedVideo(
 	c fiber.Ctx,
 	file *multipart.FileHeader,
-) error {
+) bool {
 	limit := h.videoMaxBytes
 	if limit <= 0 || file.Size <= limit {
-		return nil
+		return false
 	}
-	return utils.ReportError(
+	_ = utils.ReportError(
 		c,
 		fmt.Sprintf("the video exceeds the %d MiB limit", limit>>20),
 		fiber.StatusRequestEntityTooLarge,
 	)
+	return true
 }
 
 func saveUpload(c fiber.Ctx, file *multipart.FileHeader) (string, error) {

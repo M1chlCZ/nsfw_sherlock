@@ -92,6 +92,9 @@ func (h *handlers) submitVideoJob(c fiber.Ctx) error {
 	if err != nil {
 		return utils.ReportError(c, videoNoFile, fiber.StatusBadRequest)
 	}
+	if h.rejectOversizedVideo(c, file) {
+		return nil
+	}
 	sensitivity, ok := sensitivityFromString(c.FormValue("sensitivity"))
 	if !ok {
 		return utils.ReportError(c, sensitivityMessage, fiber.StatusBadRequest)

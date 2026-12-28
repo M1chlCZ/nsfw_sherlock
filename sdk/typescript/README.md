@@ -54,15 +54,22 @@ for (const reason of analysis.reasons) {
 | `annotate(source, ..., maxWidth, format)` | `POST /pic/annotate`, returns `Uint8Array` |
 | `censor(source, ..., mode, scope)` | `POST /pic/censor`, returns `Uint8Array` |
 | `batch(sources, ...)` | `POST /pic/batch` |
+| `batchMultipart(sources, options)` | Multipart `POST /pic/batch` for image bytes |
 | `upload(data, ...)` | `POST /pic/upload` |
+| `videoCheck(data, filename, options)` | `POST /video/check`, returns `VideoResult` |
 | `submitBatch(...)`, `submitVideo(...)` | `POST /jobs` |
 | `getJob(id)`, `listJobs(...)`, `cancelJob(id)` | job endpoints |
+| `waitJob(id, options)` | Poll `GET /jobs/{id}` until it finishes |
 | `openapi()` | `GET /openapi.json` |
 
 All image methods accept `sensitivity` (0.1 to 10) and `policy` (for example
 `strict`, `balanced`, `lenient`, or a policy configured on the server).
-`batch` returns `BatchItem` values with either `check` or `error` set.
-`submitVideo` takes bytes and a filename.
+`batch` and `batchMultipart` return `BatchItem` values with either `check` or
+`error` set. `batchMultipart` accepts `filenames` when names are needed.
+`submitVideo` and `videoCheck` take bytes and a filename. `waitJob` defaults to
+`timeoutMs: 30000` and `pollIntervalMs: 100`; it returns the terminal `Job` and
+throws `NSFWSherlockError` on timeout. Job waits use polling; the client does
+not parse server-sent events.
 
 Errors raise `NSFWSherlockError`; a 429 raises `RateLimitError`. The client
 retries 429 and 5xx responses up to `retries` times and honours `Retry-After`.

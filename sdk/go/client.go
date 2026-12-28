@@ -18,13 +18,15 @@ import (
 )
 
 const (
-	defaultBaseURL   = "http://localhost:4000"
-	defaultTimeout   = 30 * time.Second
-	defaultRetries   = 2
-	defaultMaxWidth  = 1280
-	maxRetryDelay    = 10 * time.Second
-	userAgent        = "nsfw-sherlock-go/0.1.1"
-	sensitivityError = "sensitivity must be between 0.1 and 10"
+	defaultBaseURL         = "http://localhost:4000"
+	defaultTimeout         = 30 * time.Second
+	defaultRetries         = 2
+	defaultMaxWidth        = 1280
+	defaultJobWaitTimeout  = 30 * time.Second
+	defaultJobPollInterval = 100 * time.Millisecond
+	maxRetryDelay          = 10 * time.Second
+	userAgent              = "nsfw-sherlock-go/0.2.0"
+	sensitivityError       = "sensitivity must be between 0.1 and 10"
 )
 
 var retryStatuses = map[int]struct{}{
@@ -296,36 +298,66 @@ func (c *Client) Batch(
 	if err != nil {
 		return nil, err
 	}
-	var response struct {
-		Results []json.RawMessage `json:"results"`
+	return decodeBatch(raw)
+}
+
+// BatchMultipart checks local images using multipart form data.
+func (c *Client) BatchMultipart(
+	ctx context.Context,
+	images []Image,
+	opts ...CallOption,
+) ([]BatchItem, error) {
+	if len(images) == 0 {
+		return nil, fmt.Errorf("images must not be empty")
 	}
-	if err := json.Unmarshal(raw, &response); err != nil {
-		return nil, fmt.Errorf("decode response: %w", err)
+	options := applyCalls(opts)
+	if err := validateSensitivity(options.sensitivity); err != nil {
+		return nil, err
 	}
-	items := make([]BatchItem, 0, len(response.Results))
-	for _, item := range response.Results {
-		var probe struct {
-			Status   string `json:"status"`
-			HasError bool   `json:"hasError"`
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	if options.sensitivity != nil {
+		value := strconv.FormatFloat(*options.sensitivity, 'g', -1, 64)
+		if err := writer.WriteField("sensitivity", value); err != nil {
+			return nil, fmt.Errorf("encode request: %w", err)
 		}
-		if err := json.Unmarshal(item, &probe); err != nil {
-			return nil, fmt.Errorf("decode batch item: %w", err)
-		}
-		if probe.HasError || probe.Status == "FAIL" {
-			var failure ErrorResult
-			if err := json.Unmarshal(item, &failure); err != nil {
-				return nil, fmt.Errorf("decode batch error: %w", err)
-			}
-			items = append(items, BatchItem{Err: &failure})
-			continue
-		}
-		var check CheckResult
-		if err := json.Unmarshal(item, &check); err != nil {
-			return nil, fmt.Errorf("decode batch result: %w", err)
-		}
-		items = append(items, BatchItem{Check: &check})
 	}
-	return items, nil
+	if options.policy != "" {
+		if err := writer.WriteField("policy", options.policy); err != nil {
+			return nil, fmt.Errorf("encode request: %w", err)
+		}
+	}
+	for index, image := range images {
+		if image.URL != "" || len(image.Data) == 0 {
+			return nil, fmt.Errorf("multipart images must contain Data and no URL")
+		}
+		filename := image.Filename
+		if filename == "" {
+			filename = fmt.Sprintf("image-%d", index)
+		}
+		part, err := writer.CreateFormFile("file", filename)
+		if err != nil {
+			return nil, fmt.Errorf("encode request: %w", err)
+		}
+		if _, err := part.Write(image.Data); err != nil {
+			return nil, fmt.Errorf("encode request: %w", err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return nil, fmt.Errorf("encode request: %w", err)
+	}
+	raw, err := c.request(
+		ctx,
+		http.MethodPost,
+		"/pic/batch",
+		nil,
+		body.Bytes(),
+		writer.FormDataContentType(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	return decodeBatch(raw)
 }
 
 // SubmitBatch starts a background batch job.
@@ -353,6 +385,32 @@ func (c *Client) SubmitBatch(
 	return c.submitJob(ctx, payload)
 }
 
+// VideoCheck analyzes a video synchronously from in-memory bytes.
+func (c *Client) VideoCheck(
+	ctx context.Context,
+	data []byte,
+	filename string,
+	opts ...CallOption,
+) (*VideoResult, error) {
+	options := applyCalls(opts)
+	if err := validateSensitivity(options.sensitivity); err != nil {
+		return nil, err
+	}
+	body, contentType, err := makeVideoForm(data, filename, options, false)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := c.request(ctx, http.MethodPost, "/video/check", nil, body, contentType)
+	if err != nil {
+		return nil, err
+	}
+	var result VideoResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, fmt.Errorf("decode response: %w", err)
+	}
+	return &result, nil
+}
+
 // SubmitVideo starts a background video job from in-memory bytes.
 func (c *Client) SubmitVideo(
 	ctx context.Context,
@@ -364,46 +422,52 @@ func (c *Client) SubmitVideo(
 	if err := validateSensitivity(options.sensitivity); err != nil {
 		return nil, err
 	}
+	body, contentType, err := makeVideoForm(data, filename, options, true)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := c.request(ctx, http.MethodPost, "/jobs", nil, body, contentType)
+	if err != nil {
+		return nil, err
+	}
+	return decodeJob(raw)
+}
+
+func makeVideoForm(
+	data []byte,
+	filename string,
+	options callOptions,
+	includeCallback bool,
+) ([]byte, string, error) {
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
-	if options.callbackURL != "" {
+	if includeCallback && options.callbackURL != "" {
 		if err := writer.WriteField("callbackUrl", options.callbackURL); err != nil {
-			return nil, fmt.Errorf("encode request: %w", err)
+			return nil, "", fmt.Errorf("encode request: %w", err)
 		}
 	}
 	if options.sensitivity != nil {
 		value := strconv.FormatFloat(*options.sensitivity, 'g', -1, 64)
 		if err := writer.WriteField("sensitivity", value); err != nil {
-			return nil, fmt.Errorf("encode request: %w", err)
+			return nil, "", fmt.Errorf("encode request: %w", err)
 		}
 	}
 	if options.policy != "" {
 		if err := writer.WriteField("policy", options.policy); err != nil {
-			return nil, fmt.Errorf("encode request: %w", err)
+			return nil, "", fmt.Errorf("encode request: %w", err)
 		}
 	}
 	part, err := writer.CreateFormFile("file", filename)
 	if err != nil {
-		return nil, fmt.Errorf("encode request: %w", err)
+		return nil, "", fmt.Errorf("encode request: %w", err)
 	}
 	if _, err := part.Write(data); err != nil {
-		return nil, fmt.Errorf("encode request: %w", err)
+		return nil, "", fmt.Errorf("encode request: %w", err)
 	}
 	if err := writer.Close(); err != nil {
-		return nil, fmt.Errorf("encode request: %w", err)
+		return nil, "", fmt.Errorf("encode request: %w", err)
 	}
-	raw, err := c.request(
-		ctx,
-		http.MethodPost,
-		"/jobs",
-		nil,
-		body.Bytes(),
-		writer.FormDataContentType(),
-	)
-	if err != nil {
-		return nil, err
-	}
-	return decodeJob(raw)
+	return body.Bytes(), writer.FormDataContentType(), nil
 }
 
 // GetJob fetches one background job.
@@ -420,6 +484,47 @@ func (c *Client) GetJob(ctx context.Context, jobID string) (*Job, error) {
 		return nil, err
 	}
 	return decodeJob(raw)
+}
+
+// WaitJob polls a job until it reaches a terminal state or the context expires.
+func (c *Client) WaitJob(
+	ctx context.Context,
+	jobID string,
+	opts ...CallOption,
+) (*Job, error) {
+	options := applyCalls(opts)
+	timeout := options.jobWaitTimeout
+	if timeout == 0 {
+		timeout = defaultJobWaitTimeout
+	}
+	if timeout < 0 {
+		return nil, fmt.Errorf("job wait timeout must not be negative")
+	}
+	pollInterval := options.jobPollInterval
+	if pollInterval == 0 {
+		pollInterval = defaultJobPollInterval
+	}
+	if pollInterval < 0 {
+		return nil, fmt.Errorf("job poll interval must not be negative")
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	for {
+		job, err := c.GetJob(waitCtx, jobID)
+		if err != nil {
+			if waitCtx.Err() != nil {
+				return nil, waitCtx.Err()
+			}
+			return nil, err
+		}
+		switch job.State {
+		case "done", "failed", "canceled":
+			return job, nil
+		}
+		if err := sleepContext(waitCtx, pollInterval); err != nil {
+			return nil, err
+		}
+	}
 }
 
 // ListJobs lists kept jobs, newest first.
@@ -482,6 +587,39 @@ func (c *Client) submitJob(ctx context.Context, payload map[string]any) (*Job, e
 		return nil, err
 	}
 	return decodeJob(raw)
+}
+
+func decodeBatch(raw []byte) ([]BatchItem, error) {
+	var response struct {
+		Results []json.RawMessage `json:"results"`
+	}
+	if err := json.Unmarshal(raw, &response); err != nil {
+		return nil, fmt.Errorf("decode response: %w", err)
+	}
+	items := make([]BatchItem, 0, len(response.Results))
+	for _, item := range response.Results {
+		var probe struct {
+			Status   string `json:"status"`
+			HasError bool   `json:"hasError"`
+		}
+		if err := json.Unmarshal(item, &probe); err != nil {
+			return nil, fmt.Errorf("decode batch item: %w", err)
+		}
+		if probe.HasError || probe.Status == "FAIL" {
+			var failure ErrorResult
+			if err := json.Unmarshal(item, &failure); err != nil {
+				return nil, fmt.Errorf("decode batch error: %w", err)
+			}
+			items = append(items, BatchItem{Err: &failure})
+			continue
+		}
+		var check CheckResult
+		if err := json.Unmarshal(item, &check); err != nil {
+			return nil, fmt.Errorf("decode batch result: %w", err)
+		}
+		items = append(items, BatchItem{Check: &check})
+	}
+	return items, nil
 }
 
 func decodeJob(raw []byte) (*Job, error) {

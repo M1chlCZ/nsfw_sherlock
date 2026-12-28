@@ -110,6 +110,42 @@ type JobList struct {
 	Message string         `json:"message"`
 }
 
+// VideoWorstFrame is the frame that produced the strongest video verdict.
+type VideoWorstFrame struct {
+	Index   int     `json:"index"`
+	TimeMs  int64   `json:"timeMs"`
+	Verdict string  `json:"verdict"`
+	NSFW    float64 `json:"nsfw"`
+}
+
+// VideoSummary contains aggregate results for a sampled video.
+type VideoSummary struct {
+	Verdict          string           `json:"verdict"`
+	NSFW             float64          `json:"nsfw"`
+	FramesAnalyzed   int              `json:"framesAnalyzed"`
+	ExplicitFrames   int              `json:"explicitFrames"`
+	SuggestiveFrames int              `json:"suggestiveFrames"`
+	WorstFrame       *VideoWorstFrame `json:"worstFrame,omitempty"`
+	SampledFPS       float64          `json:"sampledFps,omitempty"`
+	EarlyExit        bool             `json:"earlyExit,omitempty"`
+	ElapsedMs        int64            `json:"elapsedMs"`
+}
+
+// VideoFrame is one sampled frame and its analysis.
+type VideoFrame struct {
+	Index    int      `json:"index"`
+	TimeMs   int64    `json:"timeMs"`
+	Analysis Analysis `json:"analysis"`
+}
+
+// VideoResult is the response from /video/check.
+type VideoResult struct {
+	Status  string       `json:"status"`
+	Message string       `json:"message"`
+	Summary VideoSummary `json:"summary"`
+	Frames  []VideoFrame `json:"frames"`
+}
+
 // StatusResult is an operation acknowledgement.
 type StatusResult struct {
 	Status  string `json:"status"`

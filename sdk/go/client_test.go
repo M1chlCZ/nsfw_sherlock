@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func newTestClient(t *testing.T, handler http.HandlerFunc, opts ...Option) *Client {
@@ -486,5 +487,160 @@ func TestOpenAPI(t *testing.T) {
 	}
 	if parsed["openapi"] != "3.1.0" {
 		t.Fatalf("document = %s", document)
+	}
+}
+
+func TestVideoCheckSendsMultipart(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/video/check" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		if r.FormValue("sensitivity") != "1.5" || r.FormValue("policy") != "strict" {
+			t.Errorf("form = %v", r.Form)
+		}
+		file, header, err := r.FormFile("file")
+		if err != nil {
+			t.Fatalf("FormFile() error = %v", err)
+		}
+		defer file.Close()
+		if header.Filename != "clip.mp4" {
+			t.Errorf("filename = %q", header.Filename)
+		}
+		data, _ := io.ReadAll(file)
+		if !reflect.DeepEqual(data, []byte{1, 2, 3}) {
+			t.Errorf("file = %v", data)
+		}
+		writeJSON(w, map[string]any{
+			"status": "ok", "message": "success",
+			"summary": map[string]any{
+				"verdict": "explicit", "nsfw": 0.9,
+				"framesAnalyzed": 1, "explicitFrames": 1, "suggestiveFrames": 0,
+				"worstFrame": map[string]any{
+					"index": 1, "timeMs": 0, "verdict": "explicit", "nsfw": 0.9,
+				},
+				"sampledFps": 1, "earlyExit": true, "elapsedMs": 42,
+			},
+			"frames": []any{
+				map[string]any{
+					"index": 1, "timeMs": 0,
+					"analysis": map[string]any{"verdict": "explicit", "nsfw": 0.9},
+				},
+			},
+		})
+	})
+
+	result, err := client.VideoCheck(
+		context.Background(),
+		[]byte{1, 2, 3},
+		"clip.mp4",
+		WithSensitivity(1.5),
+		WithPolicy("strict"),
+	)
+	if err != nil {
+		t.Fatalf("VideoCheck() error = %v", err)
+	}
+	if result.Summary.Verdict != "explicit" || result.Summary.WorstFrame == nil ||
+		result.Summary.WorstFrame.Index != 1 || len(result.Frames) != 1 {
+		t.Fatalf("result = %+v", result)
+	}
+}
+
+func TestBatchMultipartSendsLocalFiles(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/pic/batch" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Fatalf("ParseMultipartForm() error = %v", err)
+		}
+		files := r.MultipartForm.File["file"]
+		if len(files) != 2 || files[0].Filename != "a.jpg" || files[1].Filename != "image-1" {
+			t.Errorf("files = %+v", files)
+		}
+		if r.FormValue("sensitivity") != "2" || r.FormValue("policy") != "lenient" {
+			t.Errorf("form = %v", r.Form)
+		}
+		writeJSON(w, map[string]any{
+			"status": "ok", "message": "success",
+			"results": []any{
+				map[string]any{"status": "ok", "message": "success", "nsfwPic": false, "nsfwText": false},
+				map[string]any{"status": "FAIL", "hasError": true, "errorMessage": "bad image"},
+			},
+		})
+	})
+	first := FromBytes([]byte{1})
+	first.Filename = "a.jpg"
+	items, err := client.BatchMultipart(
+		context.Background(),
+		[]Image{first, FromBytes([]byte{2})},
+		WithSensitivity(2),
+		WithPolicy("lenient"),
+	)
+	if err != nil {
+		t.Fatalf("BatchMultipart() error = %v", err)
+	}
+	if len(items) != 2 || items[0].Check == nil || items[1].Err == nil {
+		t.Fatalf("items = %+v", items)
+	}
+}
+
+func TestBatchMultipartRejectsURLs(t *testing.T) {
+	client := newTestClient(t, func(http.ResponseWriter, *http.Request) {
+		t.Error("request should not reach the server")
+	})
+	if _, err := client.BatchMultipart(
+		context.Background(),
+		[]Image{FromURL("https://example.com/a.jpg")},
+	); err == nil {
+		t.Fatal("BatchMultipart() error = nil, want a URL error")
+	}
+}
+
+func TestWaitJobPollsUntilTerminalState(t *testing.T) {
+	calls := 0
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		state := "queued"
+		if calls > 1 {
+			state = "done"
+		}
+		writeJSON(w, map[string]any{
+			"status": "ok", "message": "success",
+			"job": map[string]any{
+				"id": "j1", "kind": "batch", "state": state, "createdAt": "now",
+			},
+		})
+	})
+	job, err := client.WaitJob(
+		context.Background(),
+		"j1",
+		WithJobWaitTimeout(time.Second),
+		WithJobPollInterval(time.Millisecond),
+	)
+	if err != nil {
+		t.Fatalf("WaitJob() error = %v", err)
+	}
+	if job.State != "done" || calls != 2 {
+		t.Fatalf("job = %+v, calls = %d", job, calls)
+	}
+}
+
+func TestWaitJobTimesOut(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, map[string]any{
+			"status": "ok", "message": "success",
+			"job": map[string]any{
+				"id": "j1", "kind": "batch", "state": "queued", "createdAt": "now",
+			},
+		})
+	})
+	_, err := client.WaitJob(
+		context.Background(),
+		"j1",
+		WithJobWaitTimeout(20*time.Millisecond),
+		WithJobPollInterval(time.Millisecond),
+	)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("WaitJob() error = %v, want context.DeadlineExceeded", err)
 	}
 }

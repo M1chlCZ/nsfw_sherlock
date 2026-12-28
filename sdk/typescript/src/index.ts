@@ -11,6 +11,8 @@ export {
   type ImageOptions,
   type JobSubmitOptions,
   type ListJobsOptions,
+  type MultipartBatchOptions,
+  type WaitJobOptions,
 } from "./client.js";
 export {
   parseAnalysis,
@@ -20,6 +22,7 @@ export {
   parseJobList,
   parseLabelsResult,
   parseStatusResult,
+  parseVideoResult,
   type Analysis,
   type Box,
   type CheckResult,
@@ -33,4 +36,8 @@ export {
   type ModelInfo,
   type Reason,
   type StatusResult,
+  type VideoFrame,
+  type VideoResult,
+  type VideoSummary,
+  type VideoWorstFrame,
 } from "./models.js";

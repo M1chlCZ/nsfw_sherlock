@@ -315,6 +315,27 @@ func TestSubmitVideoJob(t *testing.T) {
 	}
 }
 
+func TestSubmitVideoJobRejectsOversizedUploads(t *testing.T) {
+	h := &handlers{
+		analyzer:      frameAnalyzer(),
+		timeout:       time.Second,
+		batchMax:      4,
+		metrics:       newMetricsState(nil, nil),
+		video:         &fakeExtractor{},
+		videoMaxBytes: 4,
+		jobs:          newJobManager(context.Background(), jobOptions{}),
+	}
+	app := fiber.New()
+	app.Post("/jobs", h.submitJob)
+	status, body, err := send(app, multipartJobRequest(t, []byte("video-bytes")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413; body: %s", status, body)
+	}
+}
+
 func TestJobValidation(t *testing.T) {
 	app := testJobApp(t, frameAnalyzer())
 	if status, body := doRequest(t, app, http.MethodPost, "/jobs", `{}`); status != http.StatusBadRequest {

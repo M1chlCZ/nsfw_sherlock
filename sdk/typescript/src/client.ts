@@ -7,6 +7,7 @@ import {
   parseJobList,
   parseLabelsResult,
   parseStatusResult,
+  parseVideoResult,
   type Analysis,
   type CheckResult,
   type ErrorResult,
@@ -14,6 +15,7 @@ import {
   type JobList,
   type LabelsResult,
   type StatusResult,
+  type VideoResult,
 } from "./models.js";
 
 export type ImageInput = Uint8Array | string;
@@ -57,13 +59,22 @@ export interface ListJobsOptions {
   limit?: number;
 }
 
+export interface MultipartBatchOptions extends BatchOptions {
+  filenames?: string[];
+}
+
+export interface WaitJobOptions {
+  timeoutMs?: number;
+  pollIntervalMs?: number;
+}
+
 export interface BatchItem {
   check?: CheckResult;
   error?: ErrorResult;
 }
 
 const RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
-const USER_AGENT = "nsfw-sherlock-typescript/0.1.1";
+const USER_AGENT = "nsfw-sherlock-typescript/0.2.0";
 const DEFAULT_BASE_URL = "http://localhost:4000";
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_RETRIES = 2;
@@ -200,13 +211,40 @@ export class Client {
     }
     const images = sources.map((source) => this.imagePayload(source, options));
     const response = await this.postJSON("/pic/batch", { images });
-    const document = await this.document(response);
-    const results = Array.isArray(document.results) ? document.results : [];
-    return results.filter(isRecord).map((item) =>
-      item.hasError === true || item.status === "FAIL"
-        ? { error: parseErrorResult(item) }
-        : { check: parseCheck(item) },
-    );
+    return this.batchResults(await this.document(response));
+  }
+
+  async batchMultipart(
+    sources: Uint8Array[],
+    options: MultipartBatchOptions = {},
+  ): Promise<BatchItem[]> {
+    if (sources.length === 0) {
+      throw new RangeError("sources must not be empty");
+    }
+    if (options.filenames !== undefined && options.filenames.length !== sources.length) {
+      throw new RangeError("filenames must match the number of sources");
+    }
+    this.validateSensitivity(options.sensitivity);
+    const form = new FormData();
+    if (options.sensitivity !== undefined) {
+      form.append("sensitivity", String(options.sensitivity));
+    }
+    if (options.policy) {
+      form.append("policy", options.policy);
+    }
+    sources.forEach((source, index) => {
+      const filename = options.filenames?.[index] ?? `image-${index}`;
+      form.append(
+        "file",
+        new Blob([source], { type: "application/octet-stream" }),
+        filename,
+      );
+    });
+    const response = await this.request("POST", "/pic/batch", {
+      method: "POST",
+      body: form,
+    });
+    return this.batchResults(await this.document(response));
   }
 
   async submitBatch(sources: ImageInput[], options: JobSubmitOptions = {}): Promise<Job> {
@@ -222,34 +260,55 @@ export class Client {
     return this.jobFrom(await this.postJSON("/jobs", payload));
   }
 
+  async videoCheck(
+    data: Uint8Array,
+    filename: string,
+    options: BatchOptions = {},
+  ): Promise<VideoResult> {
+    this.validateSensitivity(options.sensitivity);
+    const response = await this.request("POST", "/video/check", {
+      method: "POST",
+      body: this.videoForm(data, filename, options),
+    });
+    return parseVideoResult(await this.document(response));
+  }
+
   async submitVideo(
     data: Uint8Array,
     filename: string,
     options: JobSubmitOptions = {},
   ): Promise<Job> {
     this.validateSensitivity(options.sensitivity);
-    const form = new FormData();
-    if (options.callbackUrl) {
-      form.append("callbackUrl", options.callbackUrl);
-    }
-    if (options.sensitivity !== undefined) {
-      form.append("sensitivity", String(options.sensitivity));
-    }
-    if (options.policy) {
-      form.append("policy", options.policy);
-    }
-    form.append(
-      "file",
-      new Blob([data], { type: "application/octet-stream" }),
-      filename,
-    );
-    const response = await this.request("POST", "/jobs", { method: "POST", body: form });
+    const response = await this.request("POST", "/jobs", {
+      method: "POST",
+      body: this.videoForm(data, filename, options, options.callbackUrl),
+    });
     return this.jobFrom(response);
   }
 
   async getJob(jobId: string): Promise<Job> {
     const response = await this.request("GET", `/jobs/${encodeURIComponent(jobId)}`);
     return this.jobFrom(response);
+  }
+
+  async waitJob(jobId: string, options: WaitJobOptions = {}): Promise<Job> {
+    const timeoutMs = options.timeoutMs ?? 30_000;
+    const pollIntervalMs = options.pollIntervalMs ?? 100;
+    if (timeoutMs <= 0 || pollIntervalMs <= 0) {
+      throw new RangeError("timeoutMs and pollIntervalMs must be positive");
+    }
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const job = await this.getJob(jobId);
+      if (job.state === "done" || job.state === "failed" || job.state === "canceled") {
+        return job;
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        throw new NSFWSherlockError(`timed out waiting for job ${jobId}`);
+      }
+      await sleep(Math.min(pollIntervalMs, remaining));
+    }
   }
 
   async listJobs(options: ListJobsOptions = {}): Promise<JobList> {
@@ -266,6 +325,39 @@ export class Client {
   async openapi(): Promise<Record<string, unknown>> {
     const response = await this.request("GET", "/openapi.json");
     return this.document(response);
+  }
+
+  private batchResults(document: Record<string, unknown>): BatchItem[] {
+    const results = Array.isArray(document.results) ? document.results : [];
+    return results.filter(isRecord).map((item) =>
+      item.hasError === true || item.status === "FAIL"
+        ? { error: parseErrorResult(item) }
+        : { check: parseCheck(item) },
+    );
+  }
+
+  private videoForm(
+    data: Uint8Array,
+    filename: string,
+    options: BatchOptions,
+    callbackUrl?: string,
+  ): FormData {
+    const form = new FormData();
+    if (callbackUrl) {
+      form.append("callbackUrl", callbackUrl);
+    }
+    if (options.sensitivity !== undefined) {
+      form.append("sensitivity", String(options.sensitivity));
+    }
+    if (options.policy) {
+      form.append("policy", options.policy);
+    }
+    form.append(
+      "file",
+      new Blob([data], { type: "application/octet-stream" }),
+      filename,
+    );
+    return form;
   }
 
   private imagePayload(source: ImageInput, options: ImageOptions): Record<string, unknown> {

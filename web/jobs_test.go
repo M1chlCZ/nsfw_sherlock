@@ -141,6 +141,32 @@ func TestJobManagerDropsExpiredJobs(t *testing.T) {
 	}
 }
 
+func TestJobManagerSweepsExpiredJobsBehindRunningJobs(t *testing.T) {
+	now := time.Now()
+	manager := newJobManager(context.Background(), jobOptions{})
+	manager.jobs["running"] = &job{id: "running", state: jobRunning}
+	manager.jobs["expired"] = &job{id: "expired", state: jobDone, finished: now.Add(-time.Hour)}
+	manager.jobs["fresh"] = &job{id: "fresh", state: jobDone, finished: now}
+	manager.order = []string{"running", "expired", "fresh"}
+
+	manager.mu.Lock()
+	manager.sweepLocked(now)
+	manager.mu.Unlock()
+
+	if _, ok := manager.jobs["expired"]; ok {
+		t.Fatal("expired job behind a running job was not removed")
+	}
+	if _, ok := manager.jobs["running"]; !ok {
+		t.Fatal("running job was removed")
+	}
+	if _, ok := manager.jobs["fresh"]; !ok {
+		t.Fatal("unexpired job was removed")
+	}
+	if want := []string{"running", "fresh"}; !reflect.DeepEqual(manager.order, want) {
+		t.Fatalf("order = %v, want %v", manager.order, want)
+	}
+}
+
 func TestJobManagerLimitsTheQueue(t *testing.T) {
 	manager := newJobManager(context.Background(), jobOptions{})
 	manager.max = 1

@@ -124,6 +124,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      - name: Check release metadata
+        run: python3 scripts/check-version.py
+
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
 
       - name: Lint chart
@@ -135,8 +138,17 @@ jobs:
           helm template nsfw-sherlock deploy/helm/nsfw-sherlock \
             --set 'auth.apiKeys[0]=test' \
             --set ingress.enabled=true \
-            --set autoscaling.enabled=true \
             --set podDisruptionBudget.enabled=true >/dev/null
+          helm template nsfw-sherlock deploy/helm/nsfw-sherlock \
+            --set config.APP_ENV=grpc >/tmp/nsfw-sherlock-grpc.yaml
+          grep -q 'grpc:' /tmp/nsfw-sherlock-grpc.yaml
+          for setting in 'replicaCount=2' 'autoscaling.enabled=true'; do
+            if helm template nsfw-sherlock deploy/helm/nsfw-sherlock \
+              --set "$setting" >/dev/null 2>&1; then
+              echo "unsafe chart setting rendered: $setting" >&2
+              exit 1
+            fi
+          done
 
   build:
     name: Docker build and smoke test
@@ -180,7 +192,7 @@ jobs:
           payload=$(python3 -c 'import base64,json; print(json.dumps({"base64": base64.b64encode(open("testdata/pic.jpg","rb").read()).decode(), "filename":"pic.jpg"}))')
           response=$(curl -fsS -X POST -H 'Content-Type: application/json' -d "$payload" http://localhost:4000/pic/check)
           echo "$response"
-          echo "$response" | grep -q '"status":"ok"'
+          grep -q '"status":"ok"' <<<"$response"
           echo "smoke test passed"
 
       - name: Smoke test /pic/annotate
@@ -188,16 +200,74 @@ jobs:
           payload=$(python3 -c 'import base64,json; print(json.dumps({"base64": base64.b64encode(open("testdata/pic.jpg","rb").read()).decode(), "maxWidth": 640}))')
           status=$(curl -sS -o /tmp/annotated.png -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "$payload" http://localhost:4000/pic/annotate)
           test "$status" = "200"
-          file /tmp/annotated.png | grep -q 'PNG image data'
+          grep -q 'PNG image data' <<<"$(file /tmp/annotated.png)"
 
       - name: Smoke test /pic/censor
         run: |
           payload=$(python3 -c 'import base64,json; print(json.dumps({"base64": base64.b64encode(open("testdata/pic.jpg","rb").read()).decode(), "mode": "black", "maxWidth": 640}))')
           status=$(curl -sS -o /tmp/censored.png -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "$payload" http://localhost:4000/pic/censor)
           test "$status" = "200"
-          file /tmp/censored.png | grep -q 'PNG image data'
+          grep -q 'PNG image data' <<<"$(file /tmp/censored.png)"
           status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"mode":"nope"}' http://localhost:4000/pic/censor)
           test "$status" = "400"
+
+      - name: Smoke test API routes and jobs
+        run: |
+          set -eu
+          payload=$(python3 -c 'import base64,json; print(json.dumps({"base64": base64.b64encode(open("testdata/pic.jpg","rb").read()).decode(), "filename":"pic.jpg"}))')
+          for endpoint in labels analyze; do
+            response=$(curl -fsS -X POST -H 'Content-Type: application/json' -d "$payload" "http://localhost:4000/pic/$endpoint")
+            grep -q '"status":"ok"' <<<"$response"
+          done
+          response=$(curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"images\":[$payload]}" http://localhost:4000/pic/batch)
+          grep -q '"status":"ok"' <<<"$response"
+          response=$(curl -fsS -X POST -H 'Content-Type: image/jpeg' --data-binary @testdata/pic.jpg http://localhost:4000/pic/upload)
+          grep -q '"status":"ok"' <<<"$response"
+          response=$(curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"images\":[$payload]}" http://localhost:4000/jobs)
+          job_id=$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["job"]["id"])')
+          for _ in $(seq 1 60); do
+            response=$(curl -fsS "http://localhost:4000/jobs/$job_id")
+            state=$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["job"]["state"])')
+            if [ "$state" = "done" ]; then
+              break
+            fi
+            if [ "$state" = "failed" ] || [ "$state" = "canceled" ]; then
+              echo "$response" >&2
+              exit 1
+            fi
+            sleep 1
+          done
+          test "$state" = "done"
+          response=$(curl -NsS --max-time 5 "http://localhost:4000/jobs/$job_id/events")
+          grep -q 'event: done' <<<"$response"
+          curl -fsS http://localhost:4000/openapi.json | python3 -c 'import json,sys; document=json.load(sys.stdin); assert document["info"]["version"] == open("VERSION").read().strip()'
+
+      - name: Smoke test API key enforcement
+        run: |
+          set -eu
+          trap 'docker stop nsfw-sherlock-auth >/dev/null 2>&1 || true' EXIT
+          docker run -d --rm --name nsfw-sherlock-auth -e PORT=4101 -e API_KEYS=smoke-key -p 4001:4101 nsfw-sherlock:ci
+          for _ in $(seq 1 60); do
+            if curl -fsS http://localhost:4001/ping >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://localhost:4001/ping >/dev/null
+          payload=$(python3 -c 'import base64,json; print(json.dumps({"base64": base64.b64encode(open("testdata/pic.jpg","rb").read()).decode(), "filename":"pic.jpg"}))')
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "$payload" http://localhost:4001/pic/check)
+          test "$status" = "401"
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H 'X-API-Key: smoke-key' -d "$payload" http://localhost:4001/pic/check)
+          test "$status" = "200"
+
+      - name: Smoke test video
+        run: |
+          set -eu
+          docker cp testdata/pic.jpg nsfw-sherlock:/tmp/pic.jpg
+          docker exec nsfw-sherlock ffmpeg -loglevel error -y -loop 1 -i /tmp/pic.jpg -t 1 -r 1 -pix_fmt yuv420p /tmp/clip.mp4
+          docker cp nsfw-sherlock:/tmp/clip.mp4 /tmp/nsfw-sherlock-clip.mp4
+          response=$(curl -fsS -F 'file=@/tmp/nsfw-sherlock-clip.mp4' http://localhost:4000/video/check)
+          grep -q '"status":"ok"' <<<"$response"
 
       - name: Smoke test scan
         run: |
