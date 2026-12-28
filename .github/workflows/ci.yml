@@ -264,7 +264,7 @@ jobs:
         run: |
           set -eu
           docker cp testdata/pic.jpg nsfw-sherlock:/tmp/pic.jpg
-          docker exec nsfw-sherlock ffmpeg -loglevel error -y -loop 1 -i /tmp/pic.jpg -t 1 -r 1 -pix_fmt yuv420p /tmp/clip.mp4
+          docker exec nsfw-sherlock ffmpeg -loglevel error -y -loop 1 -i /tmp/pic.jpg -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" -t 1 -r 1 -pix_fmt yuv420p /tmp/clip.mp4
           docker cp nsfw-sherlock:/tmp/clip.mp4 /tmp/nsfw-sherlock-clip.mp4
           response=$(curl -fsS -F 'file=@/tmp/nsfw-sherlock-clip.mp4' http://localhost:4000/video/check)
           grep -q '"status":"ok"' <<<"$response"
